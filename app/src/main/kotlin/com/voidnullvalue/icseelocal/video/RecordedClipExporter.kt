@@ -94,10 +94,8 @@ class RecordedClipExporter(
                     }
                     .filter { frame ->
                         val p = frame.payload
-                        if (p.isEmpty()) return@filter false
-                        if (p[0] == '{'.code.toByte()) return@filter false
-                        frame.header.messageId == PB_DATA ||
-                            (p.size >= 4 && p[0] == 0.toByte() && p[1] == 0.toByte() && p[2] == 1.toByte())
+                        // Keep every binary frame after DownloadStart; audio may use neighboring message IDs.
+                        p.isNotEmpty() && p[0] != 123.toByte()
                     }
                     .collect {
                         collected.write(it.payload)
@@ -151,50 +149,46 @@ class RecordedClipExporter(
      * Timestamps are stretched to the clip's real [begin]–[end] duration so 1×
      * playback matches wall-clock speed (fixed FPS was often too fast).
      */
+    /**
+     * Fast preview: downloads only the beginning of the recording instead of
+     * buffering the complete SD-card clip in RAM.
+     *
+     * Full downloads still use exportToMp4().
+     */
     suspend fun streamForPlayback(
         fileName: String,
         begin: String,
         end: String,
         cacheDir: File,
         onProgress: (Long) -> Unit = {},
-    ): File = coroutineScope {
+    ): File {
         cacheDir.mkdirs()
-        val collected = ByteArrayOutputStream()
-        val job = async(start = CoroutineStart.UNDISPATCHED) {
-            var lastReport = 0L
-            transport.incomingFrames
-                .takeWhile { it.header.payloadLength > 0 }
-                .filter { frame ->
-                    val p = frame.payload
-                    if (p.isEmpty()) return@filter false
-                    if (p[0] == '{'.code.toByte()) return@filter false
-                    frame.header.messageId == PB_DATA ||
-                        (p.size >= 4 && p[0] == 0.toByte() && p[1] == 0.toByte() && p[2] == 1.toByte())
-                }
-                .collect {
-                    collected.write(it.payload)
-                    val size = collected.size().toLong()
-                    val now = System.currentTimeMillis()
-                    if (now - lastReport >= 200) {
-                        onProgress(size)
-                        lastReport = now
-                    }
-                }
-            onProgress(collected.size().toLong())
-            collected.toByteArray()
+
+        val raw = downloadInternal(
+            fileName = fileName,
+            begin = begin,
+            end = end,
+            maxBytes = PREVIEW_PREFIX_BYTES,
+            onProgress = onProgress,
+        )
+
+        require(raw.isNotEmpty()) { "empty stream for preview" }
+
+        val finalFile =
+            File(cacheDir, "play_preview_${System.currentTimeMillis()}.mp4")
+
+        // Do not stretch a short prefix to the duration of the complete clip.
+        XmHevcMuxer.writeMp4(
+            raw,
+            finalFile,
+            durationUs = null,
+        )
+
+        require(finalFile.exists() && finalFile.length() > 0) {
+            "preview remux produced empty file"
         }
-        commandChannel.sendJson(PB_CLAIM, body("Claim", fileName, begin, end))
-        commandChannel.sendJson(PB_CTRL, body("DownloadStart", fileName, begin, end))
-        val raw = try {
-            withTimeout(DOWNLOAD_TIMEOUT_MS) { job.await() }
-        } finally {
-            runCatching { commandChannel.sendJson(PB_CTRL, body("DownloadStop", fileName, begin, end)) }
-        }
-        require(raw.isNotEmpty()) { "empty stream for playback" }
-        val finalFile = File(cacheDir, "play_full_${System.currentTimeMillis()}.mp4")
-        XmHevcMuxer.writeMp4(raw, finalFile, durationUs = clipDurationUs(begin, end))
-        require(finalFile.exists() && finalFile.length() > 0) { "remux produced empty file" }
-        finalFile
+
+        return finalFile
     }
 
     companion object {
@@ -203,6 +197,8 @@ class RecordedClipExporter(
         const val PB_DATA = 1426
         private const val DOWNLOAD_TIMEOUT_MS = 180_000L
         private const val THUMB_TIMEOUT_MS = 25_000L
+        // ~15–20 seconds at the camera current 1080p bitrate.
+        private const val PREVIEW_PREFIX_BYTES = 5_000_000L
         /** ~first GOP; enough for SPS + IDR on typical XM clips. */
         const val THUMB_PREFIX_BYTES = 768_000L
 

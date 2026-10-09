@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.ConfigEditor(
                                     current.cameraId,
                                     "Detect.MotionDetect",
-                                    "Motion detection",
+                                    "Detección de movimiento",
                                 ),
                             )
                         },

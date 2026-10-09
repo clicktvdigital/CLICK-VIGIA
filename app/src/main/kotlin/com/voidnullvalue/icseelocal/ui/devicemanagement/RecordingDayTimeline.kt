@@ -2,6 +2,7 @@ package com.voidnullvalue.icseelocal.ui.devicemanagement
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -68,15 +69,17 @@ fun RecordingDayTimeline(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     onClipClick: (RecordedFile) -> Unit = {},
+    onTimeSelected: (String) -> Unit = {},
 ) {
     val dayStart = remember(day) {
         runCatching { LocalDate.parse(day).atStartOfDay() }.getOrNull()
     }
     val baseHourWidth = if (compact) 56.dp else 64.dp
-    val stripHeight = if (compact) 28.dp else 36.dp
+    val stripHeight = if (compact) 24.dp else 36.dp
     var zoom by remember(day) { mutableFloatStateOf(1f) }
     var pendingScrollFrac by remember { mutableFloatStateOf(Float.NaN) }
     var pendingViewportFocus by remember { mutableFloatStateOf(0f) }
+    var autoCenteredDay by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val hourWidth = baseHourWidth * zoom
     val contentWidth = hourWidth * 24
     val scroll = rememberScrollState()
@@ -110,7 +113,85 @@ fun RecordingDayTimeline(
             }
         }
 
+        // When a day first loads, jump close to the first real recording instead
+        // of always leaving the user staring at 00:00. Manual scroll/zoom is kept
+        // after this one-time positioning.
+        LaunchedEffect(day, clips, contentWidthPx, viewportPx) {
+            if (autoCenteredDay == day || clips.isEmpty() || contentWidthPx <= viewportPx) {
+                return@LaunchedEffect
+            }
+            val first = clips.mapNotNull { parseTimelineDateTime(it.beginTime) }.minOrNull()
+                ?: return@LaunchedEffect
+            val start = dayStart ?: return@LaunchedEffect
+            val seconds = java.time.Duration.between(start, first).seconds.coerceIn(0L, 86_399L)
+            val frac = seconds.toFloat() / 86_400f
+            val maxScroll = (contentWidthPx - viewportPx).toInt().coerceAtLeast(0)
+            val target = (frac * contentWidthPx - viewportPx * 0.20f)
+                .roundToInt()
+                .coerceIn(0, maxScroll)
+            scroll.scrollTo(target)
+            autoCenteredDay = day
+        }
+
+        fun hhmm(secondOfDay: Int): String {
+            val sec = secondOfDay.coerceIn(0, 86_399)
+            val h = sec / 3600
+            val m = (sec % 3600) / 60
+            return "%02d:%02d".format(h, m)
+        }
+
+        val visibleStartSec =
+            if (contentWidthPx > 0f) {
+                ((scroll.value.toFloat() / contentWidthPx) * 86_400f)
+                    .roundToInt()
+                    .coerceIn(0, 86_399)
+            } else 0
+        val visibleEndSec =
+            if (contentWidthPx > 0f) {
+                (((scroll.value + viewportPx).toFloat() / contentWidthPx) * 86_400f)
+                    .roundToInt()
+                    .coerceIn(visibleStartSec, 86_399)
+            } else 86_399
+
         Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (compact) "${hhmm(visibleStartSec)}–${hhmm(visibleEndSec)}"
+                    else "Horario visible: ${hhmm(visibleStartSec)}–${hhmm(visibleEndSec)}",
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (compact) {
+                    Text(
+                        if (zoom > 1f) "${(zoom * 10f).roundToInt() / 10f}×" else "24 h",
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    TimelineZoomButton(
+                        icon = Icons.Default.Remove,
+                        contentDescription = "Alejar línea de tiempo",
+                        enabled = zoom > MinZoom,
+                        onClick = { applyZoom(zoom / 1.35f) },
+                        size = 26.dp,
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    TimelineZoomButton(
+                        icon = Icons.Default.Add,
+                        contentDescription = "Acercar línea de tiempo",
+                        enabled = zoom < MaxZoom,
+                        onClick = { applyZoom(zoom * 1.35f) },
+                        size = 26.dp,
+                    )
+                }
+            }
+
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -126,20 +207,29 @@ fun RecordingDayTimeline(
                             }
                         },
                 ) {
-                    Box(Modifier.width(contentWidth).height(if (compact) 12.dp else 14.dp)) {
+                    Box(
+                        Modifier
+                            .width(contentWidth)
+                            .height(if (compact) 20.dp else 22.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)),
+                    ) {
                         for (h in 0 until 24) {
                             Text(
                                 "%02d".format(h),
-                                fontSize = if (compact) 9.sp else 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.offset(x = hourWidth * h),
+                                fontSize = if (compact) 10.sp else 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .offset(x = hourWidth * h + 2.dp)
+                                    .padding(top = 2.dp),
                             )
                             if (showHalfHours) {
                                 Text(
                                     ":30",
-                                    fontSize = 8.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                    modifier = Modifier.offset(x = hourWidth * h + hourWidth / 2),
+                                    fontSize = 9.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .offset(x = hourWidth * h + hourWidth / 2 + 2.dp)
+                                        .padding(top = 3.dp),
                                 )
                             }
                         }
@@ -149,6 +239,32 @@ fun RecordingDayTimeline(
                         Modifier
                             .width(contentWidth)
                             .height(stripHeight)
+                            .pointerInput(day, contentWidthPx) {
+                                detectTapGestures { offset ->
+                                    val start = dayStart ?: return@detectTapGestures
+                                    if (contentWidthPx <= 0f) return@detectTapGestures
+
+                                    val fraction =
+                                        (offset.x / contentWidthPx)
+                                            .coerceIn(0f, 0.999999f)
+
+                                    val secondOfDay =
+                                        (fraction * 86_400f)
+                                            .toInt()
+                                            .coerceIn(0, 86_399)
+
+                                    val selected =
+                                        start
+                                            .plusSeconds(secondOfDay.toLong())
+                                            .format(
+                                                DateTimeFormatter.ofPattern(
+                                                    "yyyy-MM-dd HH:mm:ss"
+                                                )
+                                            )
+
+                                    onTimeSelected(selected)
+                                }
+                            }
                             .clip(RoundedCornerShape(6.dp))
                             .background(GapColor),
                     ) {
@@ -210,17 +326,29 @@ fun RecordingDayTimeline(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TimelineZoomButton(
-                        icon = Icons.Default.Add,
-                        enabled = zoom < MaxZoom,
-                        onClick = { applyZoom(zoom * 1.35f) },
-                    )
-                    TimelineZoomButton(
-                        icon = Icons.Default.Remove,
-                        enabled = zoom > MinZoom,
-                        onClick = { applyZoom(zoom / 1.35f) },
-                    )
+                if (!compact) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            "ZOOM",
+                            fontSize = 8.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TimelineZoomButton(
+                            icon = Icons.Default.Add,
+                            contentDescription = "Acercar línea de tiempo",
+                            enabled = zoom < MaxZoom,
+                            onClick = { applyZoom(zoom * 1.35f) },
+                        )
+                        TimelineZoomButton(
+                            icon = Icons.Default.Remove,
+                            contentDescription = "Alejar línea de tiempo",
+                            enabled = zoom > MinZoom,
+                            onClick = { applyZoom(zoom / 1.35f) },
+                        )
+                    }
                 }
             }
 
@@ -230,12 +358,12 @@ fun RecordingDayTimeline(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LegendDot(GapColor, "No recording")
-                    LegendDot(ContinuousBlue, "Continuous")
-                    LegendDot(ActivityGreen, "Activity")
+                    LegendDot(GapColor, "Sin grabación")
+                    LegendDot(ContinuousBlue, "Continua")
+                    LegendDot(ActivityGreen, "Actividad")
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "${(zoom * 10f).roundToInt() / 10f}× · pinch or ±",
+                        "${(zoom * 10f).roundToInt() / 10f}× · pellizca o usa ±",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -248,12 +376,14 @@ fun RecordingDayTimeline(
 @Composable
 private fun TimelineZoomButton(
     icon: ImageVector,
+    contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    size: Dp = 32.dp,
 ) {
     Box(
         Modifier
-            .size(28.dp)
+            .size(size)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (enabled) MaterialTheme.colorScheme.surfaceContainerHighest
@@ -264,8 +394,8 @@ private fun TimelineZoomButton(
     ) {
         Icon(
             icon,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            contentDescription = contentDescription,
+            modifier = Modifier.size((size.value * 0.56f).dp),
             tint = if (enabled) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
         )

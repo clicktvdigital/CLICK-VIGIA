@@ -47,7 +47,7 @@ data class CameraSettingsUiState(
     val retrievingCreds: Boolean = false,
     val retrieveCredsError: String? = null,
     // Carried through from a discovery beacon (if this camera came from a LAN
-    // scan) so "Add" doesn't throw away identifying metadata the discovery
+    // scan) so "Añadir" doesn't throw away identifying metadata the discovery
     // client already found.
     val mac: String? = null,
     val serialNumber: String? = null,
@@ -151,7 +151,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun save(onSaved: () -> Unit) {
         val s = _state.value
         if (s.host.isBlank()) {
-            _state.value = s.copy(saveError = "Host / IP is required.")
+            _state.value = s.copy(saveError = "Introduce la dirección IP o el nombre del equipo.")
             return
         }
         viewModelScope.launch {
@@ -187,7 +187,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
             }
             _state.value = _state.value.copy(saving = false)
             result.onSuccess { onSaved() }
-                .onFailure { _state.value = _state.value.copy(saveError = "Couldn't save this camera: ${it.message ?: it.javaClass.simpleName}") }
+                .onFailure { _state.value = _state.value.copy(saveError = "No se pudo guardar la cámara: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
 
@@ -195,7 +195,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             val result = runCatching { store.delete(_state.value.id) }
             result.onSuccess { onDeleted() }
-                .onFailure { _state.value = _state.value.copy(saveError = "Couldn't delete this camera: ${it.message ?: it.javaClass.simpleName}") }
+                .onFailure { _state.value = _state.value.copy(saveError = "No se pudo eliminar la cámara: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
 
@@ -217,13 +217,13 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                             // actual login rather than falling back to a misleading
                             // TCP-only check. Only skip login when no username is set.
                             if (s.username.isBlank()) {
-                                "✓ TCP connection to ${s.host}:${s.dvripPort} succeeded (enter a username to verify login)"
+                                "✓ Conexión TCP con ${s.host}:${s.dvripPort}; introduce el usuario para verificar el acceso"
                             } else {
                                 val credentials = CameraCredentials(s.username, s.password)
                                 val negotiator = DvripLoginNegotiator()
                                 negotiator.negotiate(transport, credentials)
-                                val shown = if (s.password.isBlank()) "${s.username} (no password)" else s.username
-                                "✓ Login successful on ${s.host}:${s.dvripPort} as $shown"
+                                val shown = if (s.password.isBlank()) "${s.username} (sin contraseña)" else s.username
+                                "✓ Acceso correcto a ${s.host}:${s.dvripPort} como $shown"
                             }
                         } finally {
                             transport.close()
@@ -235,10 +235,10 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                 }.getOrElse { e ->
                     val locked = (e as? LoginNegotiationBlockedException)?.isAccountLocked == true
                     if (locked) {
-                        "✗ Login temporarily locked by the camera (Ret:205) after repeated attempts. " +
-                            "Wait a few minutes or power-cycle the camera, then test once."
+                        "✗ La cámara bloqueó temporalmente el acceso tras varios intentos (código 205). " +
+                            "Espera unos minutos antes de volver a probar."
                     } else {
-                        "✗ Connection failed: ${e.message}"
+                        "✗ Falló la conexión: ${e.message}"
                     }
                 }
             }
@@ -262,7 +262,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun retrieveRealCredentials() {
         val s = _state.value
         if (s.host.isBlank()) {
-            _state.value = _state.value.copy(retrieveCredsError = "Host required.")
+            _state.value = _state.value.copy(retrieveCredsError = "Introduce la dirección de la cámara.")
             return
         }
 
@@ -283,9 +283,9 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                     val creds = candidates.firstNotNullOfOrNull { (username, password) ->
                         client.queryRandomUserCredentials(username, password)
                     } ?: throw Exception(
-                        "Could not log in with any known credentials (tried ${candidates.size}), or " +
-                            "could not decrypt the provisioned account. The admin/blank factory login " +
-                            "may have timed out -- see SECURITY.md.",
+                        "No se pudo acceder con los datos conocidos (${candidates.size} intentos), o " +
+                            "no se pudo recuperar la cuenta asignada. Es posible que el acceso de fábrica " +
+                            "ya no esté disponible.",
                     )
                     Log.d("CameraSettingsViewModel", "Successfully retrieved ${creds.first} credentials")
                     creds
@@ -297,10 +297,10 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                         retrieveCredsError = null
                     )
                 }.onFailure { e ->
-                    Log.e("CameraSettingsViewModel", "Failed to retrieve: ${e.message}", e)
+                    Log.e("CameraSettingsViewModel", "No se pudieron recuperar los datos: ${e.message}", e)
                     _state.value = _state.value.copy(
                         retrievingCreds = false,
-                        retrieveCredsError = e.message ?: "Unknown error"
+                        retrieveCredsError = e.message ?: "Error desconocido"
                     )
                 }
             }

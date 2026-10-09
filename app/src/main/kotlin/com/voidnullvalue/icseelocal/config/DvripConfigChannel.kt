@@ -9,6 +9,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -57,6 +59,11 @@ class DvripConfigChannel(
     private val context: Context? = null,
     private val responseTimeoutMillis: Long = 5000,
 ) {
+    companion object {
+        /** Named DVRIP requests share response ids; serialize them across every screen/client. */
+        private val namedRequestMutex = Mutex()
+    }
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val metadataStore = context?.let { ConfigMetadataStore(it) }
 
@@ -71,36 +78,54 @@ class DvripConfigChannel(
         return json.encodeToString(JsonObject.serializer(), obj)
     }
 
-    private suspend fun request(requestMessageId: Int, responseMessageId: Int, name: String, value: JsonElement): ConfigResult {
-        val result = withTimeoutOrNull(responseTimeoutMillis) {
-            coroutineScope {
-                // Subscribe before sending -- avoids the race where the response
-                // arrives before we start collecting (see DvripLoginNegotiator).
-                val responseDeferred = async(start = CoroutineStart.UNDISPATCHED) {
-                    transport.incomingFrames.filter { it.header.messageId == responseMessageId }.first()
+    private suspend fun request(requestMessageId: Int, responseMessageId: Int, name: String, value: JsonElement): ConfigResult =
+        namedRequestMutex.withLock {
+            val result = withTimeoutOrNull(responseTimeoutMillis) {
+                coroutineScope {
+                    // CONFIG/INFO/ABILITY replies reuse a handful of message IDs.
+                    // Match BOTH message id and Name, and subscribe before sending,
+                    // otherwise a fast response for Camera.WhiteLight can be consumed
+                    // by a simultaneous Detect.MotionDetect/Record request.
+                    val responseDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+                        transport.incomingFrames.filter { frame ->
+                            if (frame.header.messageId != responseMessageId) return@filter false
+                            val decoded = commandChannel.decodeResponse(frame) ?: return@filter false
+                            val responseObject = runCatching { json.parseToJsonElement(decoded).jsonObject }.getOrNull()
+                                ?: return@filter false
+                            (responseObject["Name"] as? JsonPrimitive)?.content == name
+                        }.first()
+                    }
+                    commandChannel.sendJson(requestMessageId, buildEnvelope(name, value))
+                    responseDeferred.await()
                 }
-                commandChannel.sendJson(requestMessageId, buildEnvelope(name, value))
-                responseDeferred.await()
-            }
-        } ?: return ConfigResult.Failure(name, ret = null, raw = "timeout waiting for response $responseMessageId")
+            } ?: return@withLock ConfigResult.Failure(
+                name, ret = null, raw = "timeout waiting for response $responseMessageId / $name"
+            )
 
-        val text = commandChannel.decodeResponse(result) ?: return ConfigResult.Failure(name, ret = null, raw = null)
-        val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
-            ?: return ConfigResult.Failure(name, ret = null, raw = text)
-        val ret = (obj["Ret"] as? JsonPrimitive)?.content?.toIntOrNull()
-        val value = obj[name]
-        return if (ret == 100 && value != null) {
-            // Analyze and cache metadata for this config
-            try {
-                metadataStore?.put(ConfigMetadataCache(name, ConfigMetadataAnalyzer.analyze(name, value)))
-            } catch (e: Exception) {
-                // Metadata caching failures are non-fatal
+            val text = commandChannel.decodeResponse(result) ?: return@withLock ConfigResult.Failure(name, ret = null, raw = null)
+            val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+                ?: return@withLock ConfigResult.Failure(name, ret = null, raw = text)
+            val ret = (obj["Ret"] as? JsonPrimitive)?.content?.toIntOrNull()
+            val returnedName = (obj["Name"] as? JsonPrimitive)?.content
+            if (returnedName != name) {
+                return@withLock ConfigResult.Failure(name, ret = ret, raw = "mismatched Name=$returnedName: $text")
             }
-            ConfigResult.Success(name, value)
-        } else {
-            ConfigResult.Failure(name, ret, text)
+
+            // CONFIG_SET replies can be acknowledgements without an echoed config.
+            val returnedValue = obj[name]
+            val isSetAck = requestMessageId == DvripMessageIds.CONFIG_SET
+            val acceptedValue = returnedValue ?: if (isSetAck) value else null
+            if (ret == 100 && acceptedValue != null) {
+                try {
+                    metadataStore?.put(ConfigMetadataCache(name, ConfigMetadataAnalyzer.analyze(name, acceptedValue)))
+                } catch (_: Exception) {
+                    // Metadata caching failures are non-fatal.
+                }
+                ConfigResult.Success(name, acceptedValue)
+            } else {
+                ConfigResult.Failure(name, ret, text)
+            }
         }
-    }
 
     /** Device/system info reads: `SystemInfo`, `StorageInfo`, `4GInfo`, `EncyptChipInfo`. */
     suspend fun getInfo(name: String): ConfigResult =

@@ -1,6 +1,8 @@
 package com.voidnullvalue.icseelocal.ui.devicemanagement
 
 import android.app.Application
+import android.util.Log
+import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -24,12 +26,16 @@ import com.voidnullvalue.icseelocal.storage.CameraStore
 import com.voidnullvalue.icseelocal.storage.DownloadedClipRecord
 import com.voidnullvalue.icseelocal.storage.RecordingDownloadIndex
 import com.voidnullvalue.icseelocal.video.ClipThumbnailExtractor
+import com.voidnullvalue.icseelocal.video.DvripBreviaryThumbnailClient
 import com.voidnullvalue.icseelocal.video.RecordedClipExporter
 import com.voidnullvalue.icseelocal.video.RecordedVideoStore
 import com.voidnullvalue.icseelocal.video.SavedVideo
+import com.voidnullvalue.icseelocal.video.SdPlaybackController
+import com.voidnullvalue.icseelocal.video.SdPlaybackState
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -43,8 +49,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,12 +64,12 @@ import java.io.File
 
 /** Named configs this screen offers as generic advanced editors -- each answers on [DvripConfigChannel.getConfig]/[DvripConfigChannel.setConfig]. */
 enum class AdvancedConfig(val configName: String, val label: String) {
-    CAMERA_PARAM("Camera.Param", "Image settings"),
-    CAMERA_PARAM_EX("Camera.ParamEx", "Image settings (extended)"),
-    MOTION_DETECT("Detect.MotionDetect", "Motion detection"),
+    CAMERA_PARAM("Camera.Param", "Ajustes de imagen"),
+    CAMERA_PARAM_EX("Camera.ParamEx", "Ajustes de imagen adicionales"),
+    MOTION_DETECT("Detect.MotionDetect", "Detección de movimiento"),
     GENERAL("General.General", "General"),
     NET_COMMON("NetWork.NetCommon", "Network"),
-    RECORD("Record", "Recording schedule"),
+    RECORD("Record", "Horario de grabación"),
 }
 
 /** One recorded clip returned by OPFileQuery (msg 1440). */
@@ -87,11 +93,27 @@ data class RecordedFile(
 
     val activityLabel: String
         get() = when {
-            "[M]" in fileName || "[H]" in fileName -> "Activity"
-            "[A]" in fileName -> "Alarm"
-            "[R]" in fileName -> "Continuous"
-            else -> "Recording"
+            "[M]" in fileName || "[H]" in fileName -> "Movimiento"
+            "[A]" in fileName -> "Alarma"
+            "[R]" in fileName -> "Continua"
+            else -> "Grabación"
         }
+
+    val durationLabel: String
+        get() {
+            val start = runCatching { java.time.LocalDateTime.parse(beginTime, DVR_TIME_FORMAT) }.getOrNull()
+                ?: return ""
+            val end = runCatching { java.time.LocalDateTime.parse(endTime, DVR_TIME_FORMAT) }.getOrNull()
+                ?: return ""
+            val seconds = java.time.Duration.between(start, end).seconds.coerceAtLeast(0L)
+            val minutes = seconds / 60L
+            val remain = seconds % 60L
+            return if (minutes > 0) "${minutes} min ${remain} s" else "${remain} s"
+        }
+
+    companion object {
+        private val DVR_TIME_FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    }
 }
 
 enum class ClipLocalState { Remote, Downloading, Local }
@@ -143,6 +165,7 @@ data class DeviceManagementUiState(
     val systemInfo: SystemInfo? = null,
     val storageInfo: JsonElement? = null,
     val deviceTime: String? = null,
+    val clockSyncStatus: String? = null,
     val configValues: Map<String, JsonElement> = emptyMap(),
     val busy: Boolean = false,
     val statusMessage: String? = null,
@@ -152,7 +175,30 @@ data class DeviceManagementUiState(
     val formatRequested: Boolean = false,
     val recordings: List<RecordedFile>? = null,
     val recordingsQuerying: Boolean = false,
+    /** Selected motion/alarm recording's photographic preview (not a firmware-native alarm photo). */
+    val photoEventClip: RecordedFile? = null,
+    val photoPreviewPath: String? = null,
+    val photoFullPath: String? = null,
+    val photoSavedUri: String? = null,
+    val photoResolution: String? = null,
+    val photoBusy: Boolean = false,
+    val photoError: String? = null,
     val selectedRecordingDay: String? = null,
+    /** Exact DVR position selected from the 24h timeline. */
+    val dvrSelectedTime: String? = null,
+    /** Remote clip that contains [dvrSelectedTime]. */
+    val dvrSelectedClip: RecordedFile? = null,
+    val dvrPlaybackOpen: Boolean = false,
+    val dvrPlaybackStatus: String? = null,
+    /** Playback stream used by this camera. iCSee 8.9.7 uses streamType 0 for card playback. */
+    val dvrPlaybackStreamType: Int = 1,
+    /** Absolute position inside the selected clip, for the scrubber. */
+    val dvrPlaybackPositionMs: Long = 0L,
+    val dvrPlaybackDurationMs: Long = 0L,
+    /** Aspect ratio obtained from actual DVR video frames (not the phone screen). */
+    val dvrPlaybackAspectRatio: Float = 16f / 9f,
+    /** Display speed only; recording on the camera is unaffected. */
+    val dvrPlaybackSpeed: Float = 1f,
     val downloadingClip: String? = null,
     val downloadProgressBytes: Long = 0,
     val savedVideoUri: String? = null,
@@ -184,6 +230,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     // The coroutine observing the shared manager's state. Held so it can be cancelled
     // when we release the session (on re-load or navigation away).
     private var stateJob: Job? = null
+    private var clockStatusJob: Job? = null
 
     // The camera we currently hold a registry acquire for (null = not holding).
     // Makes releaseSession idempotent so leaveFocus and onStop can't double-release.
@@ -193,7 +240,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
      * True while MainActivity says a device-mgmt-family screen (including Live's
      * recordings tab) is on screen. Survives [onStop] so [onStart] can re-attach
      * after backgrounding — without this, Live re-acquires but we stay detached
-     * and play/download show "session not ready".
+     * and play/download show "sesión de la cámara no disponible".
      */
     private var inFocus: Boolean = false
 
@@ -205,8 +252,21 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     /** Serializes SD-card Claim/Download so thumb prefetch never races a full download. */
     private val sdDownloadMutex = Mutex()
     private var thumbPrefetchJob: Job? = null
+    private var photoEventJob: Job? = null
     private var streamPlayJob: Job? = null
+    private var recordingDayQueryJob: Job? = null
+    /** Days already queried explicitly during this ViewModel lifetime, including empty days. */
+    private val queriedRecordingDays = mutableSetOf<String>()
     private var playCacheFile: File? = null
+
+    private var sdPlaybackController: SdPlaybackController? = null
+    private var sdPlaybackStateJob: Job? = null
+    private var dvrPlaybackSurface: Surface? = null
+    private val dvrPlaybackSwitchMutex = Mutex()
+    /** Coalesces rapid seek/open requests so only the newest restart reaches the camera. */
+    private var dvrPlaybackRestartJob: Job? = null
+    /** Monotonically identifies the latest playback request; stale starts are discarded. */
+    private var dvrPlaybackGeneration = 0L
 
     private val _state = MutableStateFlow(DeviceManagementUiState())
     val state: StateFlow<DeviceManagementUiState> = _state.asStateFlow()
@@ -275,6 +335,12 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val manager = registry.acquire(found.host, found.dvripPort, creds)
         sessionManager = manager
         held = found
+        clockStatusJob?.cancel()
+        clockStatusJob = viewModelScope.launch {
+            manager.clockCoordinator.status.collect { clockStatus ->
+                _state.value = _state.value.copy(clockSyncStatus = clockStatus)
+            }
+        }
         stateJob?.cancel()
         stateJob = viewModelScope.launch {
             manager.state.collect { connState ->
@@ -293,6 +359,8 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         held = null
         stateJob?.cancel()
         stateJob = null
+        clockStatusJob?.cancel()
+        clockStatusJob = null
         configChannel = null
         sessionManager = null
         registry.release(h.host, h.dvripPort)
@@ -356,14 +424,29 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     private fun withChannel(action: suspend (DvripConfigChannel) -> Unit) {
         val channel = configChannel
         if (channel == null) {
-            _state.value = _state.value.copy(errorMessage = "Not connected yet")
+            _state.value = _state.value.copy(errorMessage = "Todavía sin conexión")
             return
         }
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = true, errorMessage = null)
             runCatching { action(channel) }
-                .onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Request failed") }
+                .onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "La solicitud falló") }
             _state.value = _state.value.copy(busy = false)
+        }
+    }
+
+    /** Reintenta una sola configuración sin volver a consultar todo el dispositivo. */
+    fun refreshConfig(name: String) {
+        withChannel { channel ->
+            when (val r = channel.getConfig(name)) {
+                is ConfigResult.Success -> _state.value = _state.value.copy(
+                    configValues = _state.value.configValues + (name to r.value),
+                    errorMessage = null,
+                )
+                is ConfigResult.Failure -> _state.value = _state.value.copy(
+                    errorMessage = "La cámara no respondió a $name (código ${r.ret})",
+                )
+            }
         }
     }
 
@@ -371,17 +454,68 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         withChannel { channel ->
             when (val r = channel.getInfo("SystemInfo")) {
                 is ConfigResult.Success -> _state.value = _state.value.copy(systemInfo = SystemInfo.fromJson(r.value))
-                is ConfigResult.Failure -> _state.value = _state.value.copy(errorMessage = "SystemInfo failed: Ret=${r.ret}")
+                is ConfigResult.Failure -> _state.value = _state.value.copy(errorMessage = "No se pudo consultar el sistema: código ${r.ret}")
             }
             when (val r = channel.getInfo("StorageInfo")) {
                 is ConfigResult.Success -> _state.value = _state.value.copy(storageInfo = r.value)
                 is ConfigResult.Failure -> { /* SD card may not be present -- not an error worth surfacing */ }
             }
+
+            // V14 diagnostic: read the camera's real encoder configuration before
+            // changing snapshot/event quality. This is READ ONLY: no encoder value
+            // is written here. The raw response is logged so we can distinguish
+            // Full HD from a genuine 4K main stream instead of upscaling a low-res image.
+            when (val r = channel.getConfig("Simplify.Encode")) {
+                is ConfigResult.Success -> {
+                    Log.i("ICSEE_ENCODER", "Simplify.Encode=${r.value}")
+                    _state.value = _state.value.copy(
+                        configValues = _state.value.configValues + ("Simplify.Encode" to r.value),
+                    )
+                }
+                is ConfigResult.Failure -> {
+                    Log.w("ICSEE_ENCODER", "Simplify.Encode fallo ret=${r.ret} raw=${r.raw}")
+                }
+            }
+            when (val r = channel.getAbility("EncodeCapability")) {
+                is ConfigResult.Success -> {
+                    Log.i("ICSEE_ENCODER", "EncodeCapability=${r.value}")
+                    _state.value = _state.value.copy(
+                        configValues = _state.value.configValues + ("EncodeCapability" to r.value),
+                    )
+                }
+                is ConfigResult.Failure -> {
+                    Log.w("ICSEE_ENCODER", "EncodeCapability fallo ret=${r.ret} raw=${r.raw}")
+                }
+            }
+
+            // V18 diagnostics for the two remaining firmware-specific areas.
+            // SupportExtRecord tells us whether a second recording configuration exists.
+            when (val r = channel.getAbility("SupportExtRecord")) {
+                is ConfigResult.Success -> Log.i("ICSEE_RECORD", "SupportExtRecord=${r.value}")
+                is ConfigResult.Failure -> Log.i("ICSEE_RECORD", "SupportExtRecord no disponible ret=${r.ret}")
+            }
+            // Xiongmai's configuration-exchange document names the physical PTZ
+            // cruise-route catalog Uart.PTZTour. Read only for now: if this camera
+            // exposes it, the next step can program presets 1-4 in the camera itself.
+            when (val r = channel.getConfig("Uart.PTZTour")) {
+                is ConfigResult.Success -> {
+                    Log.i("ICSEE_PTZ_TOUR", "Uart.PTZTour=${r.value}")
+                    _state.value = _state.value.copy(
+                        configValues = _state.value.configValues + ("Uart.PTZTour" to r.value),
+                    )
+                }
+                is ConfigResult.Failure -> Log.i("ICSEE_PTZ_TOUR", "Uart.PTZTour no disponible ret=${r.ret} raw=${r.raw}")
+            }
             AdvancedConfig.entries.forEach { cfg ->
                 when (val r = channel.getConfig(cfg.configName)) {
-                    is ConfigResult.Success -> _state.value = _state.value.copy(
-                        configValues = _state.value.configValues + (cfg.configName to r.value),
-                    )
+                    is ConfigResult.Success -> {
+                        if (cfg == AdvancedConfig.RECORD) {
+                            android.util.Log.i("ICSEE_RECORD", "Record=${r.value}")
+                        }
+                        _state.value = _state.value.copy(
+                            configValues = _state.value.configValues + (cfg.configName to r.value),
+                        )
+                    }
                     is ConfigResult.Failure -> { /* this camera may not support every config name -- skip silently, editor won't offer it */ }
                 }
             }
@@ -423,36 +557,116 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val manager = sessionManager ?: return
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
-        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
+        val sid = when (val current = manager.state.value) {
+            is ConnectionState.Authenticated -> current.sessionId
+            is ConnectionState.Streaming -> current.sessionId
+            else -> return
+        }
         viewModelScope.launch {
-            _state.value = _state.value.copy(busy = true)
-            runCatching {
-                val json = """{"Name":"OPTimeQuery","SessionID":"0x%08x"}""".format(sid.toLong())
-                val text = sendAndAwait(transport, channel, DvripMessageIds.TIME_QUERY, DvripMessageIds.TIME_QUERY + 1, json)
-                val time = text?.let { Regex("\"OPTimeQuery\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
-                _state.value = _state.value.copy(deviceTime = time ?: _state.value.deviceTime, errorMessage = if (time == null) "No time in response" else null)
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Time query failed") }
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            runCatching { manager.clockCoordinator.readClock(transport, channel, sid) }
+                .onSuccess { value ->
+                    _state.value = _state.value.copy(
+                        deviceTime = value ?: _state.value.deviceTime,
+                        errorMessage = if (value == null) "No se pudo consultar la hora" else null,
+                    )
+                }.onFailure {
+                    _state.value = _state.value.copy(errorMessage = it.message ?: "No se pudo consultar la hora")
+                }
             _state.value = _state.value.copy(busy = false)
         }
     }
 
+    /**
+     * Applies the motion-only recording preset and forces the firmware's runtime
+     * recorder out of any stale manual/regular state. The final persisted mode
+     * remains ConfigRecord with an active TimeSection and recording Mask 0x2 (motion).
+     */
+    fun applyMotionOnlyRecordPreset(updated: JsonElement) {
+        withChannel { channel ->
+            fun accepted(r: ConfigResult): Boolean = when (r) {
+                is ConfigResult.Success -> true
+                is ConfigResult.Failure -> r.ret == 100
+            }
+
+            val stopped = replaceRecordMode(updated, "ClosedRecord")
+            val scheduled = replaceRecordMode(updated, "ConfigRecord")
+
+            _state.value = _state.value.copy(
+                statusMessage = "Reiniciando el modo de grabación…",
+                errorMessage = null,
+            )
+
+            if (!accepted(channel.setConfig("Record", stopped))) {
+                _state.value = _state.value.copy(errorMessage = "No se pudo detener temporalmente la grabación")
+                return@withChannel
+            }
+
+            kotlinx.coroutines.delay(700L)
+
+            if (!accepted(channel.setConfig("Record", scheduled))) {
+                _state.value = _state.value.copy(errorMessage = "No se pudo activar el modo por horario/movimiento")
+                return@withChannel
+            }
+
+            kotlinx.coroutines.delay(700L)
+            when (val verify = channel.getConfig("Record")) {
+                is ConfigResult.Success -> {
+                    android.util.Log.i("ICSEE_RECORD", "V17 Record verificado=${verify.value}")
+                    _state.value = _state.value.copy(
+                        statusMessage = "Solo movimiento 24/7 aplicado y motor de grabación reiniciado",
+                        configValues = _state.value.configValues + ("Record" to verify.value),
+                    )
+                }
+                is ConfigResult.Failure -> {
+                    _state.value = _state.value.copy(
+                        statusMessage = "Solo movimiento aplicado; no se pudo releer la configuración",
+                        configValues = _state.value.configValues + ("Record" to scheduled),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun replaceRecordMode(value: JsonElement, mode: String): JsonElement = when (value) {
+        is JsonArray -> JsonArray(value.map { replaceRecordMode(it, mode) })
+        is JsonObject -> JsonObject(
+            value.mapValues { (key, child) ->
+                if (key == "RecordMode") JsonPrimitive(mode)
+                else replaceRecordMode(child, mode)
+            },
+        )
+        else -> value
+    }
+
     fun saveConfig(name: String, updated: JsonElement) {
         withChannel { channel ->
-            when (val r = channel.setConfig(name, updated)) {
-                is ConfigResult.Success -> _state.value = _state.value.copy(
-                    statusMessage = "Saved",
-                    configValues = _state.value.configValues + (name to updated),
-                )
+            val accepted = when (val r = channel.setConfig(name, updated)) {
+                is ConfigResult.Success -> true
                 is ConfigResult.Failure -> {
-                    if (r.ret == 100) {
-                        _state.value = _state.value.copy(
-                            statusMessage = "Saved",
-                            configValues = _state.value.configValues + (name to updated),
-                        )
-                    } else {
-                        _state.value = _state.value.copy(errorMessage = "Save failed: Ret=${r.ret}")
+                    if (r.ret == 100) true else {
+                        _state.value = _state.value.copy(errorMessage = "No se pudo guardar: código ${r.ret}")
+                        false
                     }
                 }
+            }
+            if (!accepted) return@withChannel
+            kotlinx.coroutines.delay(300L)
+            when (val verify = channel.getConfig(name)) {
+                is ConfigResult.Success -> {
+                    val exact = verify.value == updated
+                    _state.value = _state.value.copy(
+                        statusMessage = if (exact)
+                            "Guardado y verificado en la cámara"
+                        else
+                            "Guardado; la cámara devolvió algunos valores normalizados",
+                        configValues = _state.value.configValues + (name to verify.value),
+                    )
+                }
+                is ConfigResult.Failure -> _state.value = _state.value.copy(
+                    statusMessage = "Guardado; no se pudo hacer la lectura de verificación",
+                    configValues = _state.value.configValues + (name to updated),
+                )
             }
         }
     }
@@ -478,8 +692,8 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             runCatching {
                 val json = """{"Name":"OPMachine","OPMachine":{"Action":"Reboot"},"SessionID":"0x%08x"}""".format(sid.toLong())
                 sendAndAwait(transport, channel, DvripMessageIds.MACHINE_CONTROL, DvripMessageIds.MACHINE_CONTROL + 1, json, timeoutMillis = 3000)
-                _state.value = _state.value.copy(statusMessage = "Reboot sent -- the camera will be unreachable for about a minute")
-            }.onFailure { _state.value = _state.value.copy(statusMessage = "Reboot sent -- the camera will be unreachable for about a minute") }
+                _state.value = _state.value.copy(statusMessage = "Reinicio solicitado; la cámara se desconectará temporalmente")
+            }.onFailure { _state.value = _state.value.copy(statusMessage = "Reinicio solicitado; la cámara se desconectará temporalmente") }
             _state.value = _state.value.copy(busy = false)
         }
     }
@@ -524,7 +738,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 if (result !is ChangeRandomUserClient.Result.Success) {
                     val detail = (result as? ChangeRandomUserClient.Result.Failure)?.detail
                     val ret = (result as? ChangeRandomUserClient.Result.Failure)?.ret
-                    _state.value = _state.value.copy(errorMessage = "Password change rejected by the camera (Ret=$ret${detail?.let { ": $it" } ?: ""})")
+                    _state.value = _state.value.copy(errorMessage = "La cámara rechazó el cambio de contraseña (código=$ret${detail?.let { ": $it" } ?: ""})")
                     return@runCatching
                 }
 
@@ -535,17 +749,17 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 if (reconnectAndAwait(cam, newCreds)) {
                     store.save(cam, newCreds)
                     credentials = newCreds
-                    _state.value = _state.value.copy(statusMessage = "Password changed")
+                    _state.value = _state.value.copy(statusMessage = "Contraseña cambiada")
                 } else {
                     // New password doesn't actually authenticate -- restore the live
                     // session under the still-working old credentials.
                     reconnectAndAwait(cam, creds)
                     _state.value = _state.value.copy(
-                        errorMessage = "The camera accepted the change but the new password still does not " +
-                            "authenticate. Password left as-is in local storage.",
+                        errorMessage = "La cámara aceptó el cambio, pero la nueva contraseña todavía no permite " +
+                            "iniciar sesión. Se conserva la contraseña local anterior.",
                     )
                 }
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Password change failed") }
+            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "No se pudo cambiar la contraseña") }
             _state.value = _state.value.copy(busy = false, passwordChangeInFlight = false)
         }
     }
@@ -580,13 +794,13 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 val users = listText?.let { Json.parseToJsonElement(it) as? JsonObject }
                     ?.get("Users")?.jsonArray
                     ?: run {
-                        _state.value = _state.value.copy(errorMessage = "Could not read the account list from the camera")
+                        _state.value = _state.value.copy(errorMessage = "No se pudo leer la lista de cuentas de la cámara")
                         return@runCatching
                     }
                 val currentUser = users.map { it as JsonObject }
                     .firstOrNull { it["Name"]?.jsonPrimitive?.content == creds.username }
                     ?: run {
-                        _state.value = _state.value.copy(errorMessage = "Account '${creds.username}' not found on the camera")
+                        _state.value = _state.value.copy(errorMessage = "No se encontró la cuenta '${creds.username}' en la cámara")
                         return@runCatching
                     }
                 val renamed = JsonObject(currentUser.toMutableMap().apply { put("Name", JsonPrimitive(newUsername)) })
@@ -599,23 +813,23 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 val text = sendAndAwait(transport, channel, DvripMessageIds.USER_MODIFY, DvripMessageIds.USER_MODIFY_RESPONSE, request)
                 val ret = text?.let { Regex("\"Ret\"\\s*:\\s*(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }
                 if (ret != 100) {
-                    _state.value = _state.value.copy(errorMessage = "Username change rejected by the camera (Ret=$ret)")
+                    _state.value = _state.value.copy(errorMessage = "La cámara rechazó el cambio de usuario (código $ret)")
                     return@runCatching
                 }
                 val newCreds = CameraCredentials(newUsername, creds.password)
                 if (reconnectAndAwait(cam, newCreds)) {
                     store.save(cam, newCreds)
                     credentials = newCreds
-                    _state.value = _state.value.copy(statusMessage = "Username changed to '$newUsername'")
+                    _state.value = _state.value.copy(statusMessage = "Usuario cambiado a '$newUsername'")
                 } else {
                     // Restore the live session under the old identity.
                     reconnectAndAwait(cam, creds)
                     _state.value = _state.value.copy(
-                        errorMessage = "The camera accepted the request but login under '$newUsername' failed. " +
-                            "Username may be unchanged.",
+                        errorMessage = "La cámara aceptó la solicitud, pero falló el acceso con '$newUsername'. " +
+                            "Es posible que el nombre de usuario no haya cambiado.",
                     )
                 }
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Username change failed") }
+            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "No se pudo cambiar el usuario") }
             _state.value = _state.value.copy(busy = false)
         }
     }
@@ -677,9 +891,9 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 }.toString()
                 val text = sendAndAwait(transport, channel, DvripMessageIds.STORAGE_MANAGER, DvripMessageIds.STORAGE_MANAGER + 1, json, timeoutMillis = 60000)
                 val ret = text?.let { Regex("\"Ret\"\\s*:\\s*(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }
-                if (ret == 100) _state.value = _state.value.copy(statusMessage = "SD card formatted")
-                else _state.value = _state.value.copy(errorMessage = "Format failed: Ret=$ret")
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Format failed") }
+                if (ret == 100) _state.value = _state.value.copy(statusMessage = "Tarjeta SD formateada")
+                else _state.value = _state.value.copy(errorMessage = "Falló el formateo: código $ret")
+            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Falló el formateo") }
             _state.value = _state.value.copy(busy = false)
         }
     }
@@ -690,7 +904,25 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
      * read the recorded span from `StorageInfo` and query each day in it, then
      * merge. Live-confirmed 2026-07-09.
      */
+    /**
+     * V16 lightweight startup preload: query only TODAY once. It reuses the shared
+     * authenticated camera session and does not scan previous days or download clips.
+     */
+    fun preloadTodayRecordings() {
+        val today = java.time.LocalDate.now().toString()
+        if (_state.value.recordingsQuerying || today in queriedRecordingDays) return
+        loadRecordingDay(today)
+    }
+
+    /** Force a fresh query for the currently selected day (refresh button). */
+    fun refreshSelectedRecordingDay() {
+        val day = _state.value.selectedRecordingDay ?: java.time.LocalDate.now().toString()
+        queriedRecordingDays.remove(day)
+        loadRecordingDay(day)
+    }
+
     fun loadAllRecordings() {
+        recordingDayQueryJob?.cancel()
         val manager = sessionManager ?: return
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
@@ -701,11 +933,15 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             runCatching {
                 val storageJson = "{\"Name\":\"StorageInfo\",\"StorageInfo\":{},\"SessionID\":\"0x%08x\"}".format(sid.toLong())
                 val storageText = sendAndAwait(transport, channel, DvripMessageIds.INFO_GET, DvripMessageIds.INFO_GET_RESPONSE, storageJson)
-                val storageDays = recordedDays(storageText)
+                val storageDays = recordedDays(storageText).ifEmpty {
+                    listOf(java.time.LocalDate.now().toString())
+                }
+                queriedRecordingDays.clear()
                 val all = ArrayList<RecordedFile>()
                 var lastDiag: String? = null
                 for (day in storageDays) {
                     val (files, diag) = queryDay(transport, channel, sid, ch, day)
+                    queriedRecordingDays += day
                     all += files
                     if (diag != null) lastDiag = diag
                 }
@@ -720,12 +956,14 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     )
                 }
                 val dayKeys = merged.map { it.dayKey }.distinct().sortedDescending()
-                val selected = _state.value.selectedRecordingDay?.takeIf { it in dayKeys } ?: dayKeys.firstOrNull()
+                val selected = _state.value.selectedRecordingDay
+                    ?: dayKeys.firstOrNull()
+                    ?: storageDays.lastOrNull()
+                    ?: java.time.LocalDate.now().toString()
                 val diag = when {
                     merged.isNotEmpty() -> null
                     lastDiag != null -> lastDiag
-                    storageDays.isEmpty() -> "SD card reports no recorded time span."
-                    else -> "No recordings on the SD card."
+                    else -> null // An empty selected day is valid; the UI shows it without treating it as a protocol error.
                 }
                 _state.value = _state.value.copy(
                     recordings = merged,
@@ -733,7 +971,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     errorMessage = diag,
                 )
                 prefetchThumbsForDay(selected)
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Query failed", recordings = emptyList()) }
+            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "La consulta falló", recordings = emptyList()) }
             _state.value = _state.value.copy(recordingsQuerying = false)
         }
     }
@@ -794,12 +1032,14 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             val page = text?.let { parseRecordings(it) } ?: emptyList()
             val ret = text?.let { Regex("\"Ret\"\\s*:\\s*(\\d+)").find(it)?.groupValues?.get(1) }
             if (text == null) {
-                lastDiag = "No response from camera (timeout)."
+                lastDiag = "La cámara no respondió dentro del tiempo de espera."
                 break
             }
             if (page.isEmpty()) {
-                if (ret != null && ret != "100" && all.isEmpty()) {
-                    lastDiag = "Camera rejected the query (Ret=$ret)."
+                // Ret:119 from XM firmware means there are no matching files in
+                // this interval. Treat it as an empty day, not as a scary error.
+                if (ret != null && ret != "100" && ret != "119" && all.isEmpty()) {
+                    lastDiag = "La cámara rechazó la consulta (código $ret)."
                 }
                 break
             }
@@ -849,23 +1089,43 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    /** Sets the camera clock to the phone's current local time (`OPTimeSetting`, msg 1450). */
+    /** Synchronizes the camera clock to the phone. Uses verified OPTimeSetting and falls back to NoRTC. */
     fun setCameraClock() {
         val manager = sessionManager ?: return
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
-        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
+        val sid = when (val current = manager.state.value) {
+            is ConnectionState.Authenticated -> current.sessionId
+            is ConnectionState.Streaming -> current.sessionId
+            else -> return
+        }
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = true, errorMessage = null, statusMessage = null)
-            runCatching {
-                val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                val json = "{\"Name\":\"OPTimeSetting\",\"OPTimeSetting\":\"$now\",\"SessionID\":\"0x%08x\"}".format(sid.toLong())
-                val text = sendAndAwait(transport, channel, DvripMessageIds.MACHINE_CONTROL, DvripMessageIds.MACHINE_CONTROL + 1, json)
-                val ret = text?.let { Regex("\"Ret\"\\s*:\\s*(\\d+)").find(it)?.groupValues?.get(1) }
-                if (ret == "100") _state.value = _state.value.copy(statusMessage = "Camera clock set to $now", deviceTime = now)
-                else _state.value = _state.value.copy(errorMessage = "Set clock failed (Ret=$ret)")
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Set clock failed") }
+            runCatching { manager.clockCoordinator.sync(transport, channel, sid, manual = true) }
+                .onSuccess { outcome ->
+                    _state.value = _state.value.copy(
+                        deviceTime = outcome.cameraTime ?: _state.value.deviceTime,
+                        statusMessage = if (outcome.ok) outcome.detail else null,
+                        errorMessage = if (!outcome.ok) outcome.detail else null,
+                    )
+                }.onFailure {
+                    _state.value = _state.value.copy(errorMessage = it.message ?: "No se pudo sincronizar la hora")
+                }
             _state.value = _state.value.copy(busy = false)
+        }
+    }
+
+    /** XM OPFileQuery reports FileLength as hexadecimal/decimal ~KiB blocks. */
+    private fun humanRecordingSize(raw: String): String {
+        val value = when {
+            raw.startsWith("0x", ignoreCase = true) -> raw.drop(2).toLongOrNull(16)
+            else -> raw.toLongOrNull()
+        } ?: return raw
+        if (value <= 0L) return ""
+        return if (value >= 1024L) {
+            java.lang.String.format(java.util.Locale.US, "%.1f MB", value / 1024.0)
+        } else {
+            "$value KB"
         }
     }
 
@@ -879,20 +1139,383 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 beginTime = s("BeginTime"),
                 endTime = s("EndTime"),
                 fileName = s("FileName"),
-                sizeText = s("FileLength"),
+                sizeText = humanRecordingSize(s("FileLength")),
             )
         }
     }
 
     fun selectRecordingDay(day: String) {
-        _state.value = _state.value.copy(selectedRecordingDay = day)
-        prefetchThumbsForDay(day)
+        val parsed = runCatching { java.time.LocalDate.parse(day) }.getOrNull() ?: return
+        if (parsed.isAfter(java.time.LocalDate.now())) return
+
+        _state.value = _state.value.copy(selectedRecordingDay = day, errorMessage = null)
+        if (day in queriedRecordingDays) {
+            prefetchThumbsForDay(day)
+            return
+        }
+        loadRecordingDay(day)
     }
 
     /**
-     * Background: fill missing first-frame JPEGs for [day]'s clips. Uses the
-     * local MP4 when already downloaded; otherwise pulls a short SD-card prefix,
-     * remuxes a tiny MP4, extracts frame 0, and caches the JPEG on disk.
+     * Queries one exact calendar day even when StorageInfo did not advertise it.
+     * This is what allows the UI arrows to walk backwards through the SD card
+     * instead of being limited to the dates initially inferred from StorageInfo.
+     */
+    fun loadRecordingDay(day: String) {
+        val parsed = runCatching { java.time.LocalDate.parse(day) }.getOrNull() ?: return
+        if (parsed.isAfter(java.time.LocalDate.now())) return
+        val ch = camera?.channel ?: 0
+
+        recordingDayQueryJob?.cancel()
+        recordingDayQueryJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                selectedRecordingDay = day,
+                recordingsQuerying = true,
+                errorMessage = null,
+            )
+            val ready = ensurePlaybackSession()
+            if (ready == null) {
+                _state.value = _state.value.copy(
+                    recordingsQuerying = false,
+                    errorMessage = "No se pudo conectar con la cámara para consultar ese día.",
+                )
+                return@launch
+            }
+            runCatching {
+                val (remote, diag) = queryDay(ready.transport, ready.channel, ready.sessionId, ch, day)
+                val cameraId = camera?.id.orEmpty()
+                val local = recordingIndex.all().filter { it.cameraId == cameraId }
+                val resolved = remote.map { clip ->
+                    val hit = local.firstOrNull { it.fileName == clip.fileName && it.beginTime == clip.beginTime }
+                    clip.copy(
+                        localUri = hit?.uri?.takeIf { it.isNotBlank() },
+                        thumbPath = hit?.thumbPath?.takeIf { path -> File(path).exists() },
+                    )
+                }
+                queriedRecordingDays += day
+                val merged = (_state.value.recordings.orEmpty().filterNot { it.dayKey == day } + resolved)
+                    .distinctBy { it.fileName + "|" + it.beginTime }
+                    .sortedByDescending { it.endTime.ifBlank { it.beginTime } }
+                _state.value = _state.value.copy(
+                    recordings = merged,
+                    selectedRecordingDay = day,
+                    errorMessage = diag,
+                )
+                prefetchThumbsForDay(day)
+            }.onFailure {
+                _state.value = _state.value.copy(errorMessage = it.message ?: "No se pudo consultar ese día")
+            }
+            _state.value = _state.value.copy(recordingsQuerying = false)
+        }
+    }
+
+    fun previousRecordingDay() {
+        val current = runCatching {
+            java.time.LocalDate.parse(_state.value.selectedRecordingDay ?: java.time.LocalDate.now().toString())
+        }.getOrDefault(java.time.LocalDate.now())
+        selectRecordingDay(current.minusDays(1).toString())
+    }
+
+    fun nextRecordingDay() {
+        val today = java.time.LocalDate.now()
+        val current = runCatching {
+            java.time.LocalDate.parse(_state.value.selectedRecordingDay ?: today.toString())
+        }.getOrDefault(today)
+        if (current.isBefore(today)) selectRecordingDay(current.plusDays(1).toString())
+    }
+
+    fun todayRecordingDay() {
+        selectRecordingDay(java.time.LocalDate.now().toString())
+    }
+
+    /**
+     * Resolve an exact timeline position (yyyy-MM-dd HH:mm:ss) to the remote
+     * SD-card clip that contains that instant.
+     */
+    fun selectPlaybackTime(exactTime: String) {
+        val target = parseTimelineDateTime(exactTime)
+        if (target == null) {
+            _state.value = _state.value.copy(
+                dvrSelectedTime = exactTime,
+                dvrSelectedClip = null,
+                dvrPlaybackOpen = false,
+                playError = "Hora DVR no válida: $exactTime",
+            )
+            return
+        }
+
+        val clip = _state.value.recordings.orEmpty().firstOrNull { item ->
+            val begin = parseTimelineDateTime(item.beginTime)
+            val end = parseTimelineDateTime(item.endTime)
+            begin != null && end != null &&
+                !target.isBefore(begin) &&
+                target.isBefore(end)
+        }
+
+        if (clip == null) {
+            _state.value = _state.value.copy(
+                dvrSelectedTime = exactTime,
+                dvrSelectedClip = null,
+                dvrPlaybackOpen = false,
+                dvrPlaybackStatus = null,
+                playTitle = exactTime,
+                playError = "No hay grabación en $exactTime",
+            )
+            return
+        }
+
+        // Remote DVR playback is shown in the SAME video surface used by Live.
+        // Do not download the complete clip first: the direct OPPlayBack stream
+        // starts immediately and closing it returns to Live.
+        streamPlayJob?.cancel()
+
+        // iCSee serializes this transition: finish the previous card stream before
+        // exposing the next selection. This prevents an old Stop from killing a new Start.
+        val generation = ++dvrPlaybackGeneration
+        dvrPlaybackRestartJob?.cancel()
+        dvrPlaybackRestartJob = viewModelScope.launch {
+            dvrPlaybackSwitchMutex.withLock {
+                if (generation != dvrPlaybackGeneration) return@withLock
+                stopDirectDvrPlaybackLockedInternal(clearSurface = false)
+                if (generation != dvrPlaybackGeneration) return@withLock
+                val clipBegin = parseTimelineDateTime(clip.beginTime)
+                val clipEnd = parseTimelineDateTime(clip.endTime)
+                val clipDurationMs = if (clipBegin != null && clipEnd != null)
+                    java.time.Duration.between(clipBegin, clipEnd).toMillis().coerceAtLeast(0L)
+                else 0L
+                val offsetMs = if (clipBegin != null)
+                    java.time.Duration.between(clipBegin, target).toMillis()
+                        .coerceIn(0L, clipDurationMs.coerceAtLeast(0L))
+                else 0L
+                _state.value = _state.value.copy(
+                    dvrSelectedTime = exactTime,
+                    dvrSelectedClip = clip,
+                    dvrPlaybackOpen = true,
+                    dvrPlaybackStatus = "Abriendo modo ligero…",
+                    dvrPlaybackPositionMs = offsetMs,
+                    dvrPlaybackDurationMs = clipDurationMs,
+                    dvrPlaybackAspectRatio = 16f / 9f,
+                    dvrPlaybackStreamType = 1,
+                    playUri = null,
+                    playBuffering = false,
+                    playProgressBytes = 0,
+                    playError = null,
+                )
+                // The Live recordings tab keeps its SurfaceView alive when the user
+                // selects another event. surfaceCreated() will NOT fire again: start
+                // the newly selected OPPlayBack here rather than requiring ↻.
+                val surface = dvrPlaybackSurface
+                if (surface != null && surface.isValid && generation == dvrPlaybackGeneration) {
+                    startDirectDvrPlaybackLocked(surface, generation)
+                }
+            }
+        }
+    }
+
+    /**
+     * Starts direct SD-card playback (OPPlayBack Start / msg 1422)
+     * at the exact time selected on the 24h timeline.
+     */
+    fun startDirectDvrPlayback(surface: Surface) {
+        dvrPlaybackSurface = surface
+        if (_state.value.dvrPlaybackOpen) scheduleDvrPlaybackRestart(surface)
+    }
+
+    private fun scheduleDvrPlaybackRestart(surface: Surface) {
+        val generation = ++dvrPlaybackGeneration
+        dvrPlaybackRestartJob?.cancel()
+        dvrPlaybackRestartJob = viewModelScope.launch {
+            dvrPlaybackSwitchMutex.withLock {
+                if (generation == dvrPlaybackGeneration) {
+                    startDirectDvrPlaybackLocked(surface, generation)
+                }
+            }
+        }
+    }
+
+    /**
+     * Start/restart OPPlayBack on the existing Surface. One SurfaceView and one
+     * decoder are kept for the DVR session; seek replaces the stream serially.
+     */
+    private suspend fun startDirectDvrPlaybackLocked(surface: Surface, generation: Long) {
+        if (!surface.isValid || generation != dvrPlaybackGeneration) return
+        if (_state.value.downloadingClip != null || _state.value.playBuffering) {
+            _state.value = _state.value.copy(dvrPlaybackStatus = "Espera a que termine la operación de la SD")
+            return
+        }
+        thumbPrefetchJob?.cancel()
+        val clip = _state.value.dvrSelectedClip ?: return
+        val selectedTime = _state.value.dvrSelectedTime ?: return
+        val ready = ensurePlaybackSession()
+        if (generation != dvrPlaybackGeneration || !surface.isValid) return
+        if (ready == null) {
+            _state.value = _state.value.copy(dvrPlaybackStatus = "Cámara no disponible")
+            return
+        }
+
+        val old = sdPlaybackController
+        sdPlaybackController = null
+        sdPlaybackStateJob?.cancel()
+        sdPlaybackStateJob = null
+        // MediaCodec.stop/release can take hundreds of ms (or longer on a sick
+        // decoder). Never do it on the Android main thread.
+        // Finish the old decoder/OPPlayBack stop even if a newer tap cancels this
+        // request; otherwise the next request can race an orphaned old stream.
+        withContext(Dispatchers.Default + NonCancellable) {
+            runCatching { old?.stop() }
+        }
+        if (generation != dvrPlaybackGeneration || !surface.isValid) return
+
+        val controller = SdPlaybackController(
+            transport = ready.transport,
+            commandChannel = ready.channel,
+            sessionId = ready.sessionId,
+        )
+        sdPlaybackController = controller
+
+        val clipBegin = parseTimelineDateTime(clip.beginTime)
+        val selected = parseTimelineDateTime(selectedTime)
+        val baseOffsetMs = if (clipBegin != null && selected != null)
+            java.time.Duration.between(clipBegin, selected).toMillis().coerceAtLeast(0L)
+        else 0L
+
+        sdPlaybackStateJob = viewModelScope.launch {
+            controller.state.collect { playback ->
+                val text = when (playback) {
+                    SdPlaybackState.Idle -> "Detenido"
+                    SdPlaybackState.Buffering -> "Abriendo grabación…"
+                    is SdPlaybackState.Playing ->
+                        "Reproduciendo · ${_state.value.dvrPlaybackSpeed.toInt()}x"
+                    is SdPlaybackState.Error -> playback.message
+                }
+                _state.value = _state.value.copy(
+                    dvrPlaybackStatus = text,
+                    dvrPlaybackPositionMs = if (playback is SdPlaybackState.Playing)
+                        (baseOffsetMs + playback.positionMs).coerceAtMost(
+                            _state.value.dvrPlaybackDurationMs.coerceAtLeast(baseOffsetMs)
+                        )
+                    else _state.value.dvrPlaybackPositionMs,
+                    dvrPlaybackAspectRatio = if (
+                        playback is SdPlaybackState.Playing &&
+                        playback.videoWidth > 0 && playback.videoHeight > 0
+                    ) {
+                        (playback.videoWidth.toFloat() / playback.videoHeight)
+                            .takeIf { it in 0.5f..3f } ?: _state.value.dvrPlaybackAspectRatio
+                    } else _state.value.dvrPlaybackAspectRatio,
+                )
+
+                // V19 starts card playback in the lighter secondary stream.
+                // Never jump to FHD automatically: the user can request the original
+                // main stream manually, avoiding a heavy decoder/network switch.
+                if (playback is SdPlaybackState.Error && _state.value.dvrPlaybackStreamType == 1) {
+                    _state.value = _state.value.copy(
+                        dvrPlaybackStatus = "Modo ligero no disponible en esta grabación · pulsa FHD para reintentar",
+                    )
+                }
+            }
+        }
+
+        controller.setPlaybackSpeed(_state.value.dvrPlaybackSpeed)
+        if (generation != dvrPlaybackGeneration || !surface.isValid) return
+        controller.start(
+            scope = viewModelScope,
+            surface = surface,
+            fileName = clip.fileName,
+            begin = selectedTime,
+            end = clip.endTime,
+            // FHD uses the recorded main stream (0). Ligero probes the card's
+            // secondary playback stream (1) when the firmware exposes it.
+            streamType = _state.value.dvrPlaybackStreamType,
+        )
+        controller.setPlaybackSpeed(_state.value.dvrPlaybackSpeed)
+    }
+
+    /** Switch card playback quality without touching the LIVE RTSP stream. */
+    fun setDvrPlaybackStreamType(streamType: Int) {
+        val normalized = if (streamType == 1) 1 else 0
+        if (_state.value.dvrPlaybackStreamType == normalized) return
+        _state.value = _state.value.copy(
+            dvrPlaybackStreamType = normalized,
+            dvrPlaybackStatus = if (normalized == 0) "Cambiando a FHD original…" else "Cambiando a modo ligero…",
+        )
+        val surface = dvrPlaybackSurface
+        if (surface != null && surface.isValid && _state.value.dvrPlaybackOpen) {
+            scheduleDvrPlaybackRestart(surface)
+        }
+    }
+
+    /** Retry the selected DVR event without closing the screen/surface. */
+    fun retryDirectDvrPlayback() {
+        val surface = dvrPlaybackSurface
+        if (surface == null || !surface.isValid) {
+            _state.value = _state.value.copy(dvrPlaybackStatus = "Esperando superficie de vídeo…")
+            return
+        }
+        _state.value = _state.value.copy(dvrPlaybackStatus = "Recargando reproducción…")
+        scheduleDvrPlaybackRestart(surface)
+    }
+
+    fun setDvrPlaybackSpeed(speed: Float) {
+        val normalized = when {
+            speed >= 3f -> 4f
+            speed >= 1.5f -> 2f
+            else -> 1f
+        }
+        _state.value = _state.value.copy(dvrPlaybackSpeed = normalized)
+        sdPlaybackController?.setPlaybackSpeed(normalized)
+    }
+
+    /** Seek by restarting OPPlayBack at the exact clock time selected in the clip. */
+    fun seekDvrPlayback(positionMs: Long) {
+        val clip = _state.value.dvrSelectedClip ?: return
+        val begin = parseTimelineDateTime(clip.beginTime) ?: return
+        val duration = _state.value.dvrPlaybackDurationMs.coerceAtLeast(0L)
+        val clamped = positionMs.coerceIn(0L, duration)
+        val target = begin.plusNanos(clamped * 1_000_000L)
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+
+        _state.value = _state.value.copy(
+            dvrSelectedTime = target,
+            dvrPlaybackPositionMs = clamped,
+            dvrPlaybackStatus = "Buscando ${clamped / 1000L} s…",
+        )
+
+        val surface = dvrPlaybackSurface
+        if (surface != null && surface.isValid) {
+            scheduleDvrPlaybackRestart(surface)
+        }
+    }
+
+    fun stopDirectDvrPlayback(close: Boolean = true) {
+        ++dvrPlaybackGeneration
+        dvrPlaybackRestartJob?.cancel()
+        dvrPlaybackRestartJob = null
+        viewModelScope.launch {
+            dvrPlaybackSwitchMutex.withLock {
+                stopDirectDvrPlaybackLockedInternal(clearSurface = close)
+                _state.value = _state.value.copy(
+                    dvrPlaybackOpen = if (close) false else _state.value.dvrPlaybackOpen,
+                    dvrPlaybackStatus = if (close) null else "Detenido",
+                )
+            }
+        }
+    }
+
+    private suspend fun stopDirectDvrPlaybackLockedInternal(clearSurface: Boolean) {
+        val controller = sdPlaybackController
+        sdPlaybackController = null
+        sdPlaybackStateJob?.cancel()
+        sdPlaybackStateJob = null
+        withContext(Dispatchers.Default + NonCancellable) {
+            runCatching { controller?.stop() }
+        }
+        if (clearSurface) dvrPlaybackSurface = null
+    }
+
+    /**
+     * Background: prefer the camera's lightweight OPBreviaryPic JPEG.
+     * If the firmware does not expose that command, fall back to a short video
+     * prefix only for the missing thumbnail instead of downloading the full clip.
      */
     private fun prefetchThumbsForDay(day: String?) {
         if (day.isNullOrBlank()) return
@@ -900,12 +1523,15 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         thumbPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
             val cameraId = camera?.id ?: return@launch
             val pending = _state.value.recordings.orEmpty()
-                .filter { it.dayKey == day && it.thumbPath.isNullOrBlank() }
+                .filter {
+                    it.dayKey == day &&
+                        it.thumbPath.isNullOrBlank()
+                }
                 .sortedByDescending { it.endTime.ifBlank { it.beginTime } }
-                .take(24)
+                .take(8)
             for (clip in pending) {
                 ensureActive()
-                if (_state.value.downloadingClip != null) break
+                if (_state.value.downloadingClip != null || _state.value.dvrPlaybackOpen || _state.value.playBuffering) break
                 runCatching { cacheThumbFor(clip, cameraId) }
             }
         }
@@ -920,6 +1546,9 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     cameraId = cameraId,
                     fileName = clip.fileName,
                     beginTime = clip.beginTime,
+                    endTime = clip.endTime,
+                    sizeText = clip.sizeText,
+                    activityLabel = clip.activityLabel,
                     uri = clip.localUri.orEmpty(),
                     thumbPath = thumb.absolutePath,
                 ),
@@ -936,6 +1565,9 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                         cameraId = cameraId,
                         fileName = clip.fileName,
                         beginTime = clip.beginTime,
+                        endTime = clip.endTime,
+                        sizeText = clip.sizeText,
+                        activityLabel = clip.activityLabel,
                         uri = localUri,
                         thumbPath = thumb.absolutePath,
                     ),
@@ -945,24 +1577,49 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             return
         }
 
-        val manager = sessionManager ?: return
-        val transport = manager.controlTransport ?: return
-        val channel = manager.commandChannel ?: return
-        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
+        // Remote SD clip: fetch only a short prefix, remux it to a tiny temporary
+        // MP4, and extract its first decoded frame. V18 does this for both event
+        // clips and old regular [R] clips so the list never has to fall back to a
+        // generic camera icon. The queue is still capped to a few clips at a time.
         if (clip.fileName.isBlank()) return
-
+        val ready = ensurePlaybackSession() ?: return
         sdDownloadMutex.withLock {
-            coroutineContext.ensureActive()
-            if (_state.value.downloadingClip != null) return
-            // Another pass may have filled it while we waited.
+            kotlin.coroutines.coroutineContext.ensureActive()
+            if (_state.value.downloadingClip != null || _state.value.dvrPlaybackOpen || _state.value.playBuffering) return
             if (_state.value.recordings.orEmpty().any {
                     it.fileName == clip.fileName && it.beginTime == clip.beginTime && !it.thumbPath.isNullOrBlank()
                 }
             ) return
 
-            val temp = File(app.cacheDir, "thumb_${System.currentTimeMillis()}.mp4")
+            // First ask the camera for its own small JPEG (OPBreviaryPic).
+            // This is much cheaper than starting a video download just to decode frame 1.
+            val quickJpeg = runCatching {
+                DvripBreviaryThumbnailClient(ready.transport, ready.channel, ready.sessionId)
+                    .fetch(camera?.channel ?: 0, clip.beginTime, clip.endTime)
+            }.getOrNull()
+            if (quickJpeg != null && quickJpeg.isNotEmpty()) {
+                thumb.parentFile?.mkdirs()
+                thumb.writeBytes(quickJpeg)
+                recordingIndex.put(
+                    DownloadedClipRecord(
+                        cameraId = cameraId,
+                        fileName = clip.fileName,
+                        beginTime = clip.beginTime,
+                        endTime = clip.endTime,
+                        sizeText = clip.sizeText,
+                        activityLabel = clip.activityLabel,
+                        uri = "",
+                        thumbPath = thumb.absolutePath,
+                    ),
+                )
+                patchClipThumb(clip, thumb.absolutePath)
+                return
+            }
+
+            // Firmware without OPBreviaryPic: retain the short-video-prefix fallback.
+            val temp = File(app.cacheDir, "event_thumb_${System.currentTimeMillis()}.mp4")
             try {
-                val exporter = RecordedClipExporter(transport, channel, sid)
+                val exporter = RecordedClipExporter(ready.transport, ready.channel, ready.sessionId)
                 exporter.exportThumbMp4(clip.fileName, clip.beginTime, clip.endTime, temp)
                 val ok = ClipThumbnailExtractor.extractToFile(app, temp.absolutePath, thumb)
                 if (ok) {
@@ -971,6 +1628,9 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                             cameraId = cameraId,
                             fileName = clip.fileName,
                             beginTime = clip.beginTime,
+                            endTime = clip.endTime,
+                            sizeText = clip.sizeText,
+                            activityLabel = clip.activityLabel,
                             uri = "",
                             thumbPath = thumb.absolutePath,
                         ),
@@ -981,6 +1641,170 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 runCatching { temp.delete() }
             }
         }
+        return
+    }
+
+    /**
+     * Display an on-demand thumbnail before the user downloads anything. The
+     * camera's OPBreviaryPic (or frame fallback) is ONLY a preview of the event
+     * recording; it is not claimed to be the camera's separate alarm JPEG.
+     */
+    fun openEventPhoto(clip: RecordedFile) {
+        if (!clip.hasActivity) return
+        photoEventJob?.cancel()
+        val cached = clip.thumbPath?.takeIf { File(it).length() > 0L }
+        _state.value = _state.value.copy(
+            photoEventClip = clip,
+            photoPreviewPath = cached,
+            photoFullPath = null,
+            photoSavedUri = null,
+            photoResolution = null,
+            photoBusy = cached == null,
+            photoError = null,
+        )
+        if (cached != null) return
+        val cameraId = camera?.id ?: return
+        thumbPrefetchJob?.cancel()
+        photoEventJob = viewModelScope.launch {
+            if (_state.value.dvrPlaybackOpen || _state.value.playBuffering || _state.value.downloadingClip != null) {
+                _state.value = _state.value.copy(
+                    photoBusy = false,
+                    photoError = "Cierra el reproductor o espera la descarga para cargar la vista previa.",
+                )
+                return@launch
+            }
+            runCatching { cacheThumbFor(clip, cameraId) }
+                .onFailure {
+                    if (_state.value.photoEventClip?.fileName == clip.fileName)
+                        _state.value = _state.value.copy(photoError = it.message ?: "No se pudo cargar la foto previa.")
+                }
+            if (_state.value.photoEventClip?.fileName != clip.fileName) return@launch
+            val cachedPath = recordingIndex.thumbFile(cameraId, clip.beginTime)
+                .takeIf { it.exists() && it.length() > 0L }?.absolutePath
+            _state.value = _state.value.copy(
+                photoPreviewPath = cachedPath,
+                photoBusy = false,
+                photoError = if (cachedPath == null) "La cámara no ofreció miniatura; prueba preparar el fotograma del video principal." else null,
+            )
+        }
+    }
+
+    /**
+     * Decode the original-resolution main-stream frame on demand, with no
+     * upscaling. Use the already-saved video when possible. If remote, request
+     * ONLY a short main-stream prefix to keep bandwidth/login churn low.
+     * A separately saved *firmware* alarm JPEG is NOT accessible via this path.
+     */
+    fun prepareEventPhoto() {
+        val clip = _state.value.photoEventClip ?: return
+        if (_state.value.photoBusy || _state.value.downloadingClip != null) return
+        photoEventJob?.cancel()
+        thumbPrefetchJob?.cancel()
+        _state.value = _state.value.copy(photoBusy = true, photoError = null)
+        photoEventJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val output = File(app.cacheDir, "event_photo_${(camera?.id.orEmpty() + clip.beginTime).hashCode()}.jpg")
+            runCatching {
+                if (clip.isDownloaded) {
+                    val source = requireNotNull(clip.localUri)
+                    withContext(Dispatchers.IO) {
+                        require(com.voidnullvalue.icseelocal.video.EventFramePhotoStore.extractFrame(app, source, output)) {
+                            "No se pudo extraer el fotograma del video guardado."
+                        }
+                    }
+                } else {
+                    // Opening a remote download and playback at once may stall DVRIP.
+                    if (_state.value.dvrPlaybackOpen || _state.value.playBuffering) {
+                        dvrPlaybackRestartJob?.cancel()
+                        dvrPlaybackSwitchMutex.withLock { stopDirectDvrPlaybackLockedInternal(clearSurface = false) }
+                        _state.value = _state.value.copy(dvrPlaybackOpen = false)
+                    }
+                    val ready = ensurePlaybackSession()
+                        ?: error("Sin sesión DVRIP. Usa Diagnóstico antes de intentar otra conexión.")
+                    withContext(Dispatchers.IO) {
+                        sdDownloadMutex.withLock {
+                            val shortVideo = File(app.cacheDir, "event_photo_${System.currentTimeMillis()}.mp4")
+                            try {
+                                RecordedClipExporter(ready.transport, ready.channel, ready.sessionId)
+                                    .exportThumbMp4(clip.fileName, clip.beginTime, clip.endTime, shortVideo)
+                                require(com.voidnullvalue.icseelocal.video.EventFramePhotoStore.extractFrame(app, shortVideo.absolutePath, output)) {
+                                    "No fue posible extraer una imagen del fragmento principal. Descarga el video original primero."
+                                }
+                            } finally {
+                                shortVideo.delete()
+                            }
+                        }
+                    }
+                }
+                require(output.length() > 0) { "No se pudo generar el JPEG del fotograma." }
+                val dimensions = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(output.absolutePath, dimensions)
+                val w = dimensions.outWidth
+                val h = dimensions.outHeight
+                require(w > 0 && h > 0) { "Imagen de evento inválida." }
+                val quality = if (maxOf(w, h) >= 1920 && minOf(w, h) >= 1080) "FHD real" else "No FHD"
+                "$quality · ${w}×${h} (fotograma del video principal)"
+            }.onSuccess { quality ->
+                if (_state.value.photoEventClip?.beginTime == clip.beginTime) {
+                    _state.value = _state.value.copy(
+                        photoFullPath = output.absolutePath,
+                        photoResolution = quality,
+                        photoPreviewPath = output.absolutePath,
+                        photoBusy = false,
+                        photoError = null,
+                    )
+                }
+            }.onFailure { exc ->
+                if (_state.value.photoEventClip?.beginTime == clip.beginTime) {
+                    _state.value = _state.value.copy(
+                        photoBusy = false,
+                        photoError = exc.message ?: "No se pudo preparar la imagen.",
+                    )
+                }
+                output.delete()
+            }
+        }
+    }
+
+    /** Explicit save only; previews remain private app cache, not gallery files. */
+    fun savePreparedEventPhoto() {
+        val clip = _state.value.photoEventClip ?: return
+        val path = _state.value.photoFullPath ?: return
+        if (_state.value.photoBusy) return
+        _state.value = _state.value.copy(photoBusy = true, photoError = null)
+        photoEventJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.voidnullvalue.icseelocal.video.EventFramePhotoStore.saveJpeg(
+                    getApplication(), File(path), camera?.displayName ?: "camara", clip.beginTime,
+                )
+            }
+            result.onSuccess { uri ->
+                _state.value = _state.value.copy(
+                    photoBusy = false,
+                    photoSavedUri = uri,
+                    statusMessage = "Fotograma guardado en Fotografías: $uri",
+                )
+            }.onFailure {
+                _state.value = _state.value.copy(
+                    photoBusy = false,
+                    photoError = it.message ?: "No se pudo guardar el fotograma.",
+                )
+            }
+        }
+    }
+
+    fun closeEventPhoto() {
+        photoEventJob?.cancel()
+        photoEventJob = null
+        _state.value = _state.value.copy(
+            photoEventClip = null,
+            photoPreviewPath = null,
+            photoFullPath = null,
+            photoSavedUri = null,
+            photoBusy = false,
+            photoError = null,
+            photoResolution = null,
+        )
     }
 
     private fun patchClipThumb(clip: RecordedFile, thumbPath: String) {
@@ -1003,80 +1827,27 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     }
 
     /**
-     * Opens the in-app player. Uses a local file when already downloaded; otherwise
-     * streams from the SD card into a cache MP4 (does **not** save to the gallery).
+     * Opens a recording. Already-downloaded evidence uses the local Media3 player;
+     * remote SD-card clips use direct OPPlayBack in the Live video surface so the
+     * user does not wait for the complete file to download first.
      */
     fun playClip(clip: RecordedFile) {
+        // Saved evidence is already local, so Media3 can open it immediately.
         if (clip.isDownloaded) {
             openLocalClip(clip)
             return
         }
+
         if (clip.fileName.isBlank()) {
-            _state.value = _state.value.copy(playError = "Clip has no file name")
+            _state.value = _state.value.copy(
+                playError = "La grabación no tiene un nombre de archivo"
+            )
             return
         }
-        if (_state.value.downloadingClip != null) {
-            _state.value = _state.value.copy(playError = "Wait for the download to finish, then play.")
-            return
-        }
 
-        thumbPrefetchJob?.cancel()
-        streamPlayJob?.cancel()
-        playCacheFile = null
-
-        _state.value = _state.value.copy(
-            playUri = null,
-            playBuffering = true,
-            playProgressBytes = 0,
-            playTitle = clip.beginTime,
-            playError = null,
-        )
-
-        streamPlayJob = viewModelScope.launch {
-            try {
-                val ready = ensurePlaybackSession()
-                if (ready == null) {
-                    _state.value = _state.value.copy(
-                        playBuffering = false,
-                        playError = "Couldn't reach the camera — check Wi‑Fi and tap Reconnect, then try again.",
-                    )
-                    return@launch
-                }
-                val finalFile = withContext(Dispatchers.IO) {
-                    sdDownloadMutex.withLock {
-                        val app = getApplication<Application>()
-                        val cache = File(app.cacheDir, "clip_stream").also { it.mkdirs() }
-                        cache.listFiles()?.forEach { runCatching { it.delete() } }
-                        val exporter = RecordedClipExporter(ready.transport, ready.channel, ready.sessionId)
-                        exporter.streamForPlayback(
-                            fileName = clip.fileName,
-                            begin = clip.beginTime,
-                            end = clip.endTime,
-                            cacheDir = cache,
-                            onProgress = { bytes ->
-                                _state.value = _state.value.copy(playProgressBytes = bytes)
-                            },
-                        )
-                    }
-                }
-                playCacheFile = finalFile
-                // Only open the player after the full remux is ready — avoids the
-                // early→full restart (double play + green flash).
-                _state.value = _state.value.copy(
-                    playUri = android.net.Uri.fromFile(finalFile).toString(),
-                    playBuffering = false,
-                    playError = null,
-                )
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    playBuffering = false,
-                    playError = e.message ?: "Playback failed",
-                )
-            }
-            prefetchThumbsForDay(_state.value.selectedRecordingDay)
-        }
+        // Remote clips use direct DVR streaming in the Live video area.
+        // Evidence download remains a separate full-quality action.
+        selectPlaybackTime(clip.beginTime)
     }
 
     fun clearPlayUri() {
@@ -1106,7 +1877,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val begin = "$date $startTime:00"
         val end = "$date $endTime:59"
         if (_state.value.downloadingClip != null) {
-            _state.value = _state.value.copy(playError = "Wait for the download to finish first.")
+            _state.value = _state.value.copy(playError = "Espera a que termine la descarga.")
             return
         }
         thumbPrefetchJob?.cancel()
@@ -1121,16 +1892,21 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         )
         streamPlayJob = viewModelScope.launch {
             try {
+                dvrPlaybackRestartJob?.cancel()
+                dvrPlaybackRestartJob = null
+                dvrPlaybackSwitchMutex.withLock {
+                    stopDirectDvrPlaybackLockedInternal(clearSurface = false)
+                }
                 val ready = ensurePlaybackSession()
                 if (ready == null) {
-                    _state.value = _state.value.copy(playBuffering = false, playError = "Couldn't reach camera.")
+                    _state.value = _state.value.copy(playBuffering = false, playError = "No se pudo conectar con la cámara.")
                     return@launch
                 }
                 val sid = ready.sessionId
                 val ch = camera?.channel ?: 0
                 val clips = queryTimeRange(ready.transport, ready.channel, sid, ch, begin, end)
                 if (clips.isEmpty()) {
-                    _state.value = _state.value.copy(playBuffering = false, playError = "No recordings in $startTime–$endTime on $date.")
+                    _state.value = _state.value.copy(playBuffering = false, playError = "No hay grabaciones entre $startTime y $endTime del $date.")
                     return@launch
                 }
                 val finalFile = withContext(Dispatchers.IO) {
@@ -1153,7 +1929,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(playBuffering = false, playError = e.message ?: "Playback failed")
+                _state.value = _state.value.copy(playBuffering = false, playError = e.message ?: "Falló la reproducción")
             }
         }
     }
@@ -1166,7 +1942,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val begin = "$date $startTime:00"
         val end = "$date $endTime:59"
         if (_state.value.downloadingClip != null || _state.value.playBuffering) {
-            _state.value = _state.value.copy(errorMessage = "Another operation is in progress.")
+            _state.value = _state.value.copy(errorMessage = "Hay otra operación en curso.")
             return
         }
         val cameraId = camera?.id ?: return
@@ -1178,16 +1954,21 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         )
         viewModelScope.launch {
             try {
+                dvrPlaybackRestartJob?.cancel()
+                dvrPlaybackRestartJob = null
+                dvrPlaybackSwitchMutex.withLock {
+                    stopDirectDvrPlaybackLockedInternal(clearSurface = false)
+                }
                 val ready = ensurePlaybackSession()
                 if (ready == null) {
-                    _state.value = _state.value.copy(downloadingClip = null, errorMessage = "Couldn't reach camera.")
+                    _state.value = _state.value.copy(downloadingClip = null, errorMessage = "No se pudo conectar con la cámara.")
                     return@launch
                 }
                 val sid = ready.sessionId
                 val ch = camera?.channel ?: 0
                 val clips = queryTimeRange(ready.transport, ready.channel, sid, ch, begin, end)
                 if (clips.isEmpty()) {
-                    _state.value = _state.value.copy(downloadingClip = null, errorMessage = "No recordings in that range.")
+                    _state.value = _state.value.copy(downloadingClip = null, errorMessage = "No hay grabaciones en ese intervalo.")
                     return@launch
                 }
                 val result = withContext(Dispatchers.IO) {
@@ -1208,14 +1989,17 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 when (result) {
                     is SavedVideo.Success -> _state.value = _state.value.copy(
                         savedVideoUri = result.uri, savedVideoLabel = result.label,
-                        statusMessage = "Saved ${date} ${startTime}–${endTime}",
+                        statusMessage = buildString {
+                            append("Evidencia original guardada: ${date} ${startTime}–${endTime}")
+                            probeSavedVideoQuality(result.uri)?.let { append(" · $it") }
+                        },
                     )
                     is SavedVideo.Failure -> _state.value = _state.value.copy(errorMessage = result.reason)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(errorMessage = e.message ?: "Download failed")
+                _state.value = _state.value.copy(errorMessage = e.message ?: "La descarga falló")
             }
             _state.value = _state.value.copy(downloadingClip = null)
         }
@@ -1333,13 +2117,13 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
      */
     fun downloadClip(clip: RecordedFile) {
         if (clip.isDownloaded) {
-            _state.value = _state.value.copy(statusMessage = "Already saved on this device")
+            _state.value = _state.value.copy(statusMessage = "Ya está guardado en este dispositivo")
             return
         }
         if (clip.fileName.isBlank()) return
         val cameraId = camera?.id ?: return
         if (_state.value.playBuffering) {
-            _state.value = _state.value.copy(errorMessage = "Stop playback first, then download.")
+            _state.value = _state.value.copy(errorMessage = "Detén la reproducción antes de descargar.")
             return
         }
         thumbPrefetchJob?.cancel()
@@ -1349,11 +2133,16 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 downloadingClip = clip.fileName, downloadProgressBytes = 0,
                 errorMessage = null, statusMessage = null, savedVideoUri = null, savedVideoLabel = null,
             )
+            dvrPlaybackRestartJob?.cancel()
+            dvrPlaybackRestartJob = null
+            dvrPlaybackSwitchMutex.withLock {
+                stopDirectDvrPlaybackLockedInternal(clearSurface = false)
+            }
             val ready = ensurePlaybackSession()
             if (ready == null) {
                 _state.value = _state.value.copy(
                     downloadingClip = null,
-                    errorMessage = "Couldn't reach the camera — check Wi‑Fi and tap Reconnect, then try again.",
+                    errorMessage = "No se pudo conectar con la cámara. Revisa el wifi y pulsa Reconectar.",
                 )
                 return@launch
             }
@@ -1377,6 +2166,9 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                                     cameraId = cameraId,
                                     fileName = clip.fileName,
                                     beginTime = clip.beginTime,
+                                    endTime = clip.endTime,
+                                    sizeText = clip.sizeText,
+                                    activityLabel = clip.activityLabel,
                                     uri = saved.uri,
                                     thumbPath = if (ok) thumb.absolutePath else null,
                                 ),
@@ -1399,16 +2191,37 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                             recordings = updated,
                             savedVideoUri = saved.uri,
                             savedVideoLabel = saved.label,
-                            statusMessage = "Saved to ${saved.label}",
+                            statusMessage = buildString {
+                                append("Evidencia original guardada en ${saved.label}")
+                                probeSavedVideoQuality(saved.uri)?.let { append(" · $it") }
+                            },
                         )
                     }
                     is SavedVideo.Failure -> _state.value = _state.value.copy(errorMessage = saved.reason)
                 }
             }.onFailure {
-                _state.value = _state.value.copy(errorMessage = it.message ?: "Download failed")
+                _state.value = _state.value.copy(errorMessage = it.message ?: "La descarga falló")
             }
             _state.value = _state.value.copy(downloadingClip = null)
             prefetchThumbsForDay(_state.value.selectedRecordingDay)
+        }
+    }
+
+    private fun probeSavedVideoQuality(uri: String): String? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(getApplication<Application>(), android.net.Uri.parse(uri))
+            val width = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val height = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            if (width == null || height == null || width <= 0 || height <= 0) return null
+            val longSide = maxOf(width, height)
+            val shortSide = minOf(width, height)
+            if (longSide >= 1920 && shortSide >= 1080) "FHD real ${width}×${height} · stream principal"
+            else "${width}×${height} · stream principal"
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 
@@ -1438,7 +2251,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     buildJsonObject { put("Name", "GetAllUser"); put("SessionID", sidHex) }.toString(),
                 )
                 _state.value = _state.value.copy(accounts = text?.let { parseAccounts(it) } ?: emptyList())
-            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "Account query failed", accounts = emptyList()) }
+            }.onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "No se pudieron consultar las cuentas", accounts = emptyList()) }
             _state.value = _state.value.copy(accountsQuerying = false)
         }
     }
@@ -1448,6 +2261,10 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     suspend fun getConfigMetadata(configName: String) = configChannel?.getCachedMetadata(configName)
 
     override fun onCleared() {
+        thumbPrefetchJob?.cancel()
+        streamPlayJob?.cancel()
+        dvrPlaybackRestartJob?.cancel()
+        sdPlaybackStateJob?.cancel()
         ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
         releaseSession()
     }

@@ -71,7 +71,7 @@ fun CameraGridScreen(
         onDispose { viewModel.focusCamera(null) }
     }
 
-    AppScaffold(title = "Multi-view", onBack = onBack) { padding ->
+    AppScaffold(title = "Vista múltiple", onBack = onBack) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -92,7 +92,7 @@ fun CameraGridScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Tap focus · double-tap open",
+                    "Toca para seleccionar; dos toques para abrir",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -100,7 +100,7 @@ fun CameraGridScreen(
 
             if (cameras.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No cameras saved yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Todavía no hay cámaras guardadas", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -196,7 +196,7 @@ private fun CameraGridTile(
                     modifier = Modifier.size(28.dp),
                 )
                 Text(
-                    "Tap to live",
+                    "Toca para ver en vivo",
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     fontSize = 11.sp,
                 )
@@ -231,10 +231,10 @@ private fun CameraGridTile(
             horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.ArrowUpward, "Move up", tint = if (canMoveUp) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ArrowUpward, "Subir", tint = if (canMoveUp) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.ArrowDownward, "Move down", tint = if (canMoveDown) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ArrowDownward, "Bajar", tint = if (canMoveDown) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
             }
         }
     }

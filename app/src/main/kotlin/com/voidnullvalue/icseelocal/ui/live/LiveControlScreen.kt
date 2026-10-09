@@ -1,6 +1,9 @@
 package com.voidnullvalue.icseelocal.ui.live
 
 import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -52,7 +56,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.East
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hd
@@ -88,7 +91,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,6 +102,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -134,6 +137,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.voidnullvalue.icseelocal.config.CameraLighting
 import com.voidnullvalue.icseelocal.model.ConnectionState
 import com.voidnullvalue.icseelocal.model.StreamType
 import com.voidnullvalue.icseelocal.ptz.PtzCommand
@@ -141,6 +145,7 @@ import com.voidnullvalue.icseelocal.ui.MainActivity
 import com.voidnullvalue.icseelocal.ui.components.CameraStreamPlayer
 import com.voidnullvalue.icseelocal.ui.components.PlaybackStatusChip
 import com.voidnullvalue.icseelocal.ui.devicemanagement.DeviceManagementViewModel
+import com.voidnullvalue.icseelocal.ui.devicemanagement.EventPhotoPreviewDialog
 import com.voidnullvalue.icseelocal.ui.devicemanagement.RecordedFile
 import com.voidnullvalue.icseelocal.ui.devicemanagement.RecordingDayTimeline
 import com.voidnullvalue.icseelocal.video.isOnAir
@@ -175,19 +180,156 @@ fun LiveControlScreen(
     val rtspState by viewModel.rtspState.collectAsState()
     val danceModeTriggered by viewModel.danceModeTriggered.collectAsState()
     val muted by viewModel.muted.collectAsState()
-    val bitrateBps by viewModel.bitrateBps.collectAsState()
+    val appReceiveBps by viewModel.appReceiveBps.collectAsState()
+    val appTransmitBps by viewModel.appTransmitBps.collectAsState()
     val mainStream by viewModel.mainStream.collectAsState()
     val cruiseActive by viewModel.cruiseActive.collectAsState()
-    val lightOn by viewModel.lightOn.collectAsState()
+    val cruiseIntervalSeconds by viewModel.cruiseIntervalSeconds.collectAsState()
     val lightingCaps by viewModel.lightingCaps.collectAsState()
+    var showSensitivityDialog by remember { mutableStateOf(false) }
+    var showDurationDialog by remember { mutableStateOf(false) }
+    var showLightingDialog by remember { mutableStateOf(false) }
+    var sensitivityDraft by remember { mutableFloatStateOf(1f) }
+    var durationDraft by remember { mutableFloatStateOf(60f) }
     val statusToast by viewModel.statusToast.collectAsState()
     val recording by viewModel.recording.collectAsState()
     val recordElapsedMs by viewModel.recordElapsedMs.collectAsState()
     val presetThumbs by viewModel.presetThumbPaths.collectAsState()
     val presetThumbEpoch by viewModel.presetThumbEpoch.collectAsState()
     val dmState by deviceManagementViewModel.state.collectAsState()
-
     val context = LocalContext.current
+    var showTrafficDetails by remember { mutableStateOf(false) }
+    val currentNetwork by produceState(initialValue = inspectActiveNetwork(context), key1 = context) {
+        while (true) {
+            value = inspectActiveNetwork(context)
+            kotlinx.coroutines.delay(3_000L) // Passive OS status. No ping or DVRIP login.
+        }
+    }
+    if (showTrafficDetails) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showTrafficDetails = false },
+            title = { Text("Conexión en tiempo real") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("↓ Descarga de la app: ${formatObservedRate(appReceiveBps)}")
+                    Text("↑ Subida de la app: ${formatObservedRate(appTransmitBps)}")
+                    Text("Red activa: ${currentNetwork.transport}")
+                    Text("Internet: ${currentNetwork.internetLabel}")
+                    Text(
+                        "Video: " + when {
+                            dmState.dvrPlaybackOpen -> "Reproducción de grabación"
+                            rtspState is com.voidnullvalue.icseelocal.video.RtspPlayerState.Live -> "En vivo"
+                            rtspState is com.voidnullvalue.icseelocal.video.RtspPlayerState.Buffering -> "Cargando"
+                            rtspState is com.voidnullvalue.icseelocal.video.RtspPlayerState.Reconnecting -> "Reconectando"
+                            else -> "No está reproduciendo"
+                        },
+                    )
+                    Text(
+                        "Las velocidades miden tráfico total de Camera Control (incluye LAN, " +
+                        "video, controles y descargas), no solo la cámara ni la velocidad de tu proveedor. " +
+                        "La conexión local puede funcionar aunque Internet no esté validado.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTrafficDetails = false }) { Text("Cerrar") } },
+        )
+    }
+
+    if (showLightingDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showLightingDialog = false },
+            title = { Text("Funciones de iluminación") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Selecciona el modo para esta cámara. Se verificará el ajuste tras enviarlo.")
+                    Text("Detectado: ${lightingCaps.summary}", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        showLightingDialog = false
+                        viewModel.setLightingMode(CameraLighting.Mode.INTELLIGENT)
+                    }) { Text("Automático · IR y color por movimiento") }
+                    TextButton(onClick = {
+                        showLightingDialog = false
+                        viewModel.setLightingMode(CameraLighting.Mode.WHITE)
+                    }) { Text("Color · luz blanca") }
+                    TextButton(onClick = {
+                        showLightingDialog = false
+                        viewModel.setLightingMode(CameraLighting.Mode.INFRARED)
+                    }) { Text("Infrarrojo · blanco y negro") }
+                    Text(
+                        "Los modos requieren el firmware compatible detectado por Camera Control; el video puede continuar aunque el control DVRIP esté temporalmente limitado.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLightingDialog = false }) { Text("Cerrar") }
+            },
+        )
+    }
+
+    if (showSensitivityDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSensitivityDialog = false },
+            title = { Text("Sensibilidad de la doble luz") },
+            text = {
+                Column {
+                    val levels = listOf(1, 3, 6)
+                    val labels = listOf("Baja", "Media", "Alta")
+                    val index = sensitivityDraft.toInt().coerceIn(0, 2)
+                    Text("${labels[index]} · nivel ${levels[index]}")
+                    Slider(
+                        value = sensitivityDraft,
+                        onValueChange = { sensitivityDraft = it },
+                        valueRange = 0f..2f,
+                        steps = 1,
+                    )
+                    Text(
+                        "Se conservan los demás parámetros de Camera.WhiteLight.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val level = listOf(1, 3, 6)[sensitivityDraft.toInt().coerceIn(0, 2)]
+                    showSensitivityDialog = false
+                    viewModel.setMotionLightSensitivity(level)
+                }) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSensitivityDialog = false }) { Text("Cancelar") }
+            },
+        )
+    }
+
+    if (showDurationDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDurationDialog = false },
+            title = { Text("Duración de la luz") },
+            text = {
+                Column {
+                    Text("${durationDraft.toInt()} segundos")
+                    Slider(
+                        value = durationDraft,
+                        onValueChange = { durationDraft = it },
+                        valueRange = 10f..120f,
+                        steps = 10,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDurationDialog = false
+                    viewModel.setMotionLightDuration(durationDraft.toInt())
+                }) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDurationDialog = false }) { Text("Cancelar") }
+            },
+        )
+    }
+
     val activity = context as? Activity
     var hasMicPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -234,12 +376,15 @@ fun LiveControlScreen(
             viewModel.clearStatusToast()
         }
     }
-    LaunchedEffect(bottomTab, state) {
-        if (bottomTab == LiveBottomTab.Recordings && state is ConnectionState.Authenticated) {
-            if (dmState.recordings == null && !dmState.recordingsQuerying) {
-                deviceManagementViewModel.loadAllRecordings()
-            }
+    // V16: start a lightweight TODAY recording query as soon as the camera is
+    // authenticated. This makes the Grabaciones tab feel immediate without
+    // querying/downloading the whole SD card or generating every thumbnail at once.
+    LaunchedEffect(state) {
+        if (state is ConnectionState.Authenticated) {
+            deviceManagementViewModel.preloadTodayRecordings()
         }
+    }
+    LaunchedEffect(bottomTab) {
         if (bottomTab == LiveBottomTab.Saved) {
             localMedia = withContext(Dispatchers.IO) {
                 com.voidnullvalue.icseelocal.storage.LocalMediaLibrary.listAll(context)
@@ -253,8 +398,19 @@ fun LiveControlScreen(
         }
     }
 
+    val exclusiveSdMedia = dmState.dvrPlaybackOpen ||
+        dmState.downloadingClip != null ||
+        dmState.playBuffering
+    DisposableEffect(exclusiveSdMedia) {
+        if (exclusiveSdMedia) viewModel.pauseLiveForDvr()
+        onDispose {
+            if (exclusiveSdMedia) viewModel.resumeLiveAfterDvr()
+        }
+    }
+
     val keepAwake = fullscreen ||
         rtspState.isOnAir ||
+        dmState.dvrPlaybackOpen ||
         dmState.playUri != null ||
         dmState.playBuffering ||
         localMediaPlayUri != null ||
@@ -325,30 +481,45 @@ fun LiveControlScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = Color.White)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(camera?.displayName ?: "Live", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
+                    Text(camera?.displayName ?: "En vivo", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PlaybackStatusChip(rtspState)
-                        if (bitrateBps > 0) {
-                            Text(formatBitrate(bitrateBps), color = Color.White.copy(0.7f), fontSize = 11.sp)
+                        if (dmState.dvrPlaybackOpen) {
+                            Text(
+                                "● REPRODUCCIÓN DVR",
+                                color = Color(0xFF5EEAD4),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else {
+                            PlaybackStatusChip(rtspState)
                         }
                         if (recording) {
-                            Text("REC ${formatDuration(recordElapsedMs)}", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("GRAB ${formatDuration(recordElapsedMs)}", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                    Text(
+                        text = "↓ ${formatObservedRate(appReceiveBps)}   ↑ ${formatObservedRate(appTransmitBps)}  ·  Detalles",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        modifier = Modifier.clickable { showTrafficDetails = true },
+                    )
                 }
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Default.MoreVert, "More", tint = Color.White)
+                        Icon(Icons.Default.MoreVert, "Más opciones", tint = Color.White)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Device management") }, onClick = { menuOpen = false; onOpenDeviceManagement() }, leadingIcon = { Icon(Icons.Default.Settings, null) })
-                        DropdownMenuItem(text = { Text("Image settings") }, onClick = { menuOpen = false; onOpenImageSettings() }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
-                        DropdownMenuItem(text = { Text("Motion detection") }, onClick = { menuOpen = false; onOpenMotionDetect() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
-                        DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menuOpen = false; onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
-                        DropdownMenuItem(text = { Text("Light features…") }, onClick = { menuOpen = false; viewModel.reportLightingCaps() }, leadingIcon = { Icon(Icons.Default.Info, null) })
+                        DropdownMenuItem(text = { Text("Administrar cámara") }, onClick = { menuOpen = false; onOpenDeviceManagement() }, leadingIcon = { Icon(Icons.Default.Settings, null) })
+                        DropdownMenuItem(text = { Text("Ajustes de imagen") }, onClick = { menuOpen = false; onOpenImageSettings() }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                        DropdownMenuItem(text = { Text("Detección de movimiento") }, onClick = { menuOpen = false; onOpenMotionDetect() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
+                        DropdownMenuItem(text = { Text("Ocultar recuadro de detección") }, onClick = { menuOpen = false; viewModel.hideDetectionFrame() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
+                        DropdownMenuItem(text = { Text("Diagnóstico") }, onClick = { menuOpen = false; onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
+                        DropdownMenuItem(text = { Text("Autosoporte · analizar y recuperar") }, onClick = { menuOpen = false; viewModel.runAutoSupport(); onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
+                        DropdownMenuItem(text = { Text("Funciones de iluminación…") }, onClick = { menuOpen = false; showLightingDialog = true }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
                     }
                 }
             }
@@ -410,34 +581,180 @@ fun LiveControlScreen(
                         translationY = offset.y
                     },
             ) {
-                CameraStreamPlayer(
-                    exoPlayer = viewModel.rtspPlayer.exoPlayer,
-                    playbackState = rtspState,
-                    modifier = Modifier.fillMaxSize(),
-                    title = if (fullscreen) camera?.displayName else null,
-                    mainStream = mainStream,
-                    muted = muted,
-                    recording = recording,
-                    recordElapsedLabel = if (recording) formatDuration(recordElapsedMs) else null,
-                    bitrateLabel = if (bitrateBps > 0) formatBitrate(bitrateBps) else null,
-                    showOverlay = true,
-                    overlayInitiallyVisible = fullscreen,
-                    fullscreen = fullscreen,
-                    onBindPlayerView = viewModel::bindPlayerView,
-                    onToggleMute = viewModel::toggleMute,
-                    onToggleQuality = {
-                        viewModel.setStreamType(
-                            if (mainStream) StreamType.SUB else StreamType.MAIN,
+                if (dmState.dvrPlaybackOpen && dmState.dvrSelectedClip != null) {
+                    // Keep ONE SurfaceView for the whole DVR session. Seek operations
+                    // stop the current OPPlayBack and restart at the selected clock time,
+                    // while reusing this Surface so decoder/surface allocations stay bounded.
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { context ->
+                            android.view.SurfaceView(context).apply {
+                                holder.addCallback(
+                                    object : android.view.SurfaceHolder.Callback {
+                                        override fun surfaceCreated(
+                                            holder: android.view.SurfaceHolder,
+                                        ) {
+                                            deviceManagementViewModel.startDirectDvrPlayback(
+                                                holder.surface
+                                            )
+                                        }
+
+                                        override fun surfaceChanged(
+                                            holder: android.view.SurfaceHolder,
+                                            format: Int,
+                                            width: Int,
+                                            height: Int,
+                                        ) = Unit
+
+                                        override fun surfaceDestroyed(
+                                            holder: android.view.SurfaceHolder,
+                                        ) {
+                                            deviceManagementViewModel.stopDirectDvrPlayback(
+                                                close = false
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    Column(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            dmState.dvrSelectedTime ?: "Reproducción DVR",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
                         )
-                    },
-                    onSnapshot = viewModel::takeSnapshot,
-                    onToggleRecording = viewModel::toggleRecording,
-                    onReconnect = viewModel::reconnectRtsp,
-                    onFullscreen = { fullscreen = true },
-                    onExitFullscreen = { resetZoom(); fullscreen = false },
-                    onEnterPip = { mainActivity?.enterPipIfEligible() },
-                    onOverlayVisibilityChanged = { visible -> if (fullscreen) fsChromeVisible = visible },
-                )
+                        dmState.dvrPlaybackStatus?.let {
+                            Text(
+                                it,
+                                color = Color.White.copy(alpha = 0.84f),
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+
+                    var dvrScrubMs by remember(
+                        dmState.dvrSelectedClip?.fileName,
+                        dmState.dvrPlaybackOpen,
+                    ) { mutableFloatStateOf(dmState.dvrPlaybackPositionMs.toFloat()) }
+                    var dvrScrubbing by remember { mutableStateOf(false) }
+                    LaunchedEffect(dmState.dvrPlaybackPositionMs, dvrScrubbing) {
+                        if (!dvrScrubbing) dvrScrubMs = dmState.dvrPlaybackPositionMs.toFloat()
+                    }
+                    val dvrMaxMs = dmState.dvrPlaybackDurationMs.coerceAtLeast(1L)
+
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Color(0x99000000))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                "${formatDuration(dvrScrubMs.toLong())} / ${formatDuration(dmState.dvrPlaybackDurationMs)}",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DvrQualityChip(
+                                label = "FHD",
+                                selected = dmState.dvrPlaybackStreamType == 0,
+                                onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(0) },
+                            )
+                            DvrQualityChip(
+                                label = "Ligero",
+                                selected = dmState.dvrPlaybackStreamType == 1,
+                                onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(1) },
+                            )
+                            listOf(1f, 2f, 4f).forEach { speed ->
+                                DvrQualityChip(
+                                    label = "${speed.toInt()}x",
+                                    selected = dmState.dvrPlaybackSpeed == speed,
+                                    onClick = { deviceManagementViewModel.setDvrPlaybackSpeed(speed) },
+                                )
+                            }
+                            IconButton(
+                                onClick = deviceManagementViewModel::retryDirectDvrPlayback,
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Recargar reproducción",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { deviceManagementViewModel.stopDirectDvrPlayback(close = true) },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Cerrar reproducción y volver al en vivo",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Slider(
+                            value = dvrScrubMs.coerceIn(0f, dvrMaxMs.toFloat()),
+                            onValueChange = {
+                                dvrScrubbing = true
+                                dvrScrubMs = it
+                            },
+                            onValueChangeFinished = {
+                                dvrScrubbing = false
+                                deviceManagementViewModel.seekDvrPlayback(dvrScrubMs.toLong())
+                            },
+                            valueRange = 0f..dvrMaxMs.toFloat(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp),
+                        )
+                    }
+                } else {
+                    CameraStreamPlayer(
+                        exoPlayer = viewModel.rtspPlayer.exoPlayer,
+                        playbackState = rtspState,
+                        modifier = Modifier.fillMaxSize(),
+                        title = if (fullscreen) camera?.displayName else null,
+                        mainStream = mainStream,
+                        muted = muted,
+                        recording = recording,
+                        recordElapsedLabel = if (recording) formatDuration(recordElapsedMs) else null,
+                        bitrateLabel = "↓ ${formatObservedRate(appReceiveBps)}   ↑ ${formatObservedRate(appTransmitBps)} (app)",
+                        showOverlay = true,
+                        overlayInitiallyVisible = fullscreen,
+                        fullscreen = fullscreen,
+                        onBindPlayerView = viewModel::bindPlayerView,
+                        onToggleMute = viewModel::toggleMute,
+                        onToggleQuality = {
+                            viewModel.setStreamType(
+                                if (mainStream) StreamType.SUB else StreamType.MAIN,
+                            )
+                        },
+                        onSnapshot = viewModel::takeSnapshot,
+                        onToggleRecording = viewModel::toggleRecording,
+                        onReconnect = viewModel::reconnectRtsp,
+                        onFullscreen = { fullscreen = true },
+                        onExitFullscreen = { resetZoom(); fullscreen = false },
+                        onEnterPip = { mainActivity?.enterPipIfEligible() },
+                        onOverlayVisibilityChanged = { visible ->
+                            if (fullscreen) fsChromeVisible = visible
+                        },
+                    )
+                }
             }
 
             // Legacy fullscreen top chrome removed — CameraStreamPlayer owns overlay.
@@ -465,11 +782,20 @@ fun LiveControlScreen(
                 muted = muted,
                 recording = recording,
                 canResetZoom = scale > 1.01f,
+                dvrPlayback = dmState.dvrPlaybackOpen,
+                dmDvrStreamType = dmState.dvrPlaybackStreamType,
                 onToggleQuality = {
-                    viewModel.setStreamType(
-                        if (mainStream) StreamType.SUB else StreamType.MAIN,
-                    )
+                    if (dmState.dvrPlaybackOpen) {
+                        deviceManagementViewModel.setDvrPlaybackStreamType(
+                            if (dmState.dvrPlaybackStreamType == 0) 1 else 0,
+                        )
+                    } else {
+                        viewModel.setStreamType(
+                            if (mainStream) StreamType.SUB else StreamType.MAIN,
+                        )
+                    }
                 },
+                onReloadDvr = deviceManagementViewModel::retryDirectDvrPlayback,
                 onToggleMute = viewModel::toggleMute,
                 onSnapshot = viewModel::takeSnapshot,
                 onToggleRecording = viewModel::toggleRecording,
@@ -483,20 +809,18 @@ fun LiveControlScreen(
                 Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TabChip("Controls", bottomTab == LiveBottomTab.Controls) { bottomTab = LiveBottomTab.Controls }
-                TabChip("Recordings", bottomTab == LiveBottomTab.Recordings) { bottomTab = LiveBottomTab.Recordings }
-                TabChip("Saved", bottomTab == LiveBottomTab.Saved) { bottomTab = LiveBottomTab.Saved }
-                Spacer(Modifier.weight(1f))
-                if (bottomTab == LiveBottomTab.Recordings) {
-                    TextButton(onClick = onOpenFullRecordings) { Text("Full timeline", fontSize = 12.sp) }
-                }
+                TabChip("Controles", bottomTab == LiveBottomTab.Controls, Modifier.weight(1f)) { bottomTab = LiveBottomTab.Controls }
+                TabChip("Grabaciones", bottomTab == LiveBottomTab.Recordings, Modifier.weight(1f)) { bottomTab = LiveBottomTab.Recordings }
+                TabChip("Guardados", bottomTab == LiveBottomTab.Saved, Modifier.weight(1f)) { bottomTab = LiveBottomTab.Saved }
+                TabChip("Calendario", false, Modifier.weight(1f)) { onOpenFullRecordings() }
+
                 if (bottomTab == LiveBottomTab.Saved) {
                     TextButton(onClick = {
                         localMedia = com.voidnullvalue.icseelocal.storage.LocalMediaLibrary.listAll(context)
-                    }) { Text("Refresh", fontSize = 12.sp) }
+                    }) { Text("Actualizar", fontSize = 12.sp, maxLines = 1) }
                 }
             }
 
@@ -514,9 +838,11 @@ fun LiveControlScreen(
                         hasMicPermission = hasMicPermission,
                         speed = speed,
                         cruiseActive = cruiseActive,
-                        lightOn = lightOn,
-                        lightingSupported = lightingCaps.hasAnyLightControl,
+                        cruiseIntervalSeconds = cruiseIntervalSeconds,
                         lightingSummary = lightingCaps.summary,
+                        doubleLightActive = lightingCaps.intelligentDoubleLight,
+                        motionLightLevel = lightingCaps.motionLightLevel,
+                        motionLightDurationSeconds = lightingCaps.motionLightDurationSeconds,
                         presetThumbs = presetThumbs,
                         presetThumbEpoch = presetThumbEpoch,
                         onReconnect = viewModel::reconnect,
@@ -533,8 +859,23 @@ fun LiveControlScreen(
                         onTalkRelease = viewModel::stopTalk,
                         onSpeed = viewModel::setSpeedStep,
                         onToggleCruise = viewModel::toggleCruise,
-                        onToggleLight = viewModel::toggleLight,
-                        onLongPressLight = viewModel::reportLightingCaps,
+                        onCycleCruiseInterval = viewModel::cycleCruiseInterval,
+                        onSetLightAutomatic = { viewModel.setLightingMode(CameraLighting.Mode.INTELLIGENT) },
+                        onSetLightColor = { viewModel.setLightingMode(CameraLighting.Mode.WHITE) },
+                        onSetLightInfrared = { viewModel.setLightingMode(CameraLighting.Mode.INFRARED) },
+                        onOpenLightSensitivity = {
+                            sensitivityDraft = when (lightingCaps.motionLightLevel ?: 3) {
+                                in Int.MIN_VALUE..1 -> 0f
+                                in 2..3 -> 1f
+                                else -> 2f
+                            }
+                            showSensitivityDialog = true
+                        },
+                        onOpenLightDuration = {
+                            durationDraft = (lightingCaps.motionLightDurationSeconds ?: 60).toFloat()
+                            showDurationDialog = true
+                        },
+                        onOpenMotionDetect = onOpenMotionDetect,
                     )
                     LiveBottomTab.Recordings -> LiveRecordingsPanel(
                         querying = dmState.recordingsQuerying,
@@ -544,9 +885,25 @@ fun LiveControlScreen(
                         progress = dmState.downloadProgressBytes,
                         playBuffering = dmState.playBuffering,
                         error = dmState.errorMessage,
+                        dvrOpen = dmState.dvrPlaybackOpen,
+                        dvrTime = dmState.dvrSelectedTime,
+                        dvrStatus = dmState.dvrPlaybackStatus,
                         onSelectDay = deviceManagementViewModel::selectRecordingDay,
+                        onPreviousDay = deviceManagementViewModel::previousRecordingDay,
+                        onNextDay = deviceManagementViewModel::nextRecordingDay,
+                        onToday = deviceManagementViewModel::todayRecordingDay,
+                        onRefresh = deviceManagementViewModel::refreshSelectedRecordingDay,
+                        onSelectTime = deviceManagementViewModel::selectPlaybackTime,
                         onPlay = deviceManagementViewModel::playClip,
                         onDownload = deviceManagementViewModel::downloadClip,
+                        onPhoto = deviceManagementViewModel::openEventPhoto,
+                        onDvrSurfaceReady = deviceManagementViewModel::startDirectDvrPlayback,
+                        onDvrSurfaceDestroyed = {
+                            deviceManagementViewModel.stopDirectDvrPlayback(close = false)
+                        },
+                        onCloseDvr = {
+                            deviceManagementViewModel.stopDirectDvrPlayback(close = true)
+                        },
                         onPlayRange = deviceManagementViewModel::playTimeRange,
                         onDownloadRange = deviceManagementViewModel::downloadTimeRange,
                     )
@@ -567,6 +924,23 @@ fun LiveControlScreen(
         }
     }
 
+    // Same viewer/state as Calendario: preview thumbnails before preparing/saving a JPEG.
+    // No extra DVRIP session is created when the user switches to Fotos/Alarmas.
+    if (dmState.photoEventClip != null) {
+        EventPhotoPreviewDialog(
+            title = dmState.photoEventClip?.beginTime.orEmpty(),
+            previewPath = dmState.photoPreviewPath,
+            fullPath = dmState.photoFullPath,
+            savedUri = dmState.photoSavedUri,
+            resolution = dmState.photoResolution,
+            busy = dmState.photoBusy,
+            error = dmState.photoError,
+            onPrepare = deviceManagementViewModel::prepareEventPhoto,
+            onSave = deviceManagementViewModel::savePreparedEventPhoto,
+            onDismiss = deviceManagementViewModel::closeEventPhoto,
+        )
+    }
+
     if (dmState.playBuffering || dmState.playUri != null || dmState.playError != null) {
         com.voidnullvalue.icseelocal.ui.devicemanagement.ClipPlayerDialog(
             uri = dmState.playUri,
@@ -582,7 +956,7 @@ fun LiveControlScreen(
             uri = uri,
             buffering = false,
             progressBytes = 0,
-            title = "Saved video",
+            title = "Video guardado",
             error = null,
             onDismiss = { localMediaPlayUri = null },
         )
@@ -600,12 +974,37 @@ fun LiveControlScreen(
 }
 
 @Composable
+private fun DvrQualityChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 11.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) Color(0xCC00695C)
+                else Color(0x88000000),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
 private fun StreamActionRow(
     mainStream: Boolean,
     muted: Boolean,
     recording: Boolean,
     canResetZoom: Boolean,
+    dvrPlayback: Boolean,
+    dmDvrStreamType: Int,
     onToggleQuality: () -> Unit,
+    onReloadDvr: () -> Unit,
     onToggleMute: () -> Unit,
     onSnapshot: () -> Unit,
     onToggleRecording: () -> Unit,
@@ -624,10 +1023,16 @@ private fun StreamActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ActionChip(
-            label = if (mainStream) "FHD" else "HD",
-            icon = if (mainStream) Icons.Default.HighQuality else Icons.Default.Hd,
+            label = if (dvrPlayback) {
+                if (dmDvrStreamType == 0) "DVR FHD" else "DVR Ligero"
+            } else if (mainStream) "FHD" else "HD",
+            icon = if ((dvrPlayback && dmDvrStreamType == 0) || (!dvrPlayback && mainStream)) Icons.Default.HighQuality else Icons.Default.Hd,
+            enabled = true,
             onClick = onToggleQuality,
         )
+        if (dvrPlayback) {
+            ActionIcon(Icons.Default.Refresh, onReloadDvr)
+        }
         ActionIcon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, onToggleMute)
         ActionIcon(Icons.Default.CameraAlt, onSnapshot)
         ActionIcon(
@@ -654,7 +1059,7 @@ private fun HoldToTalkButton(
 ) {
     val talkBg by animateColorAsState(
         if (talking) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-        label = "talk",
+        label = "Hablar",
     )
     Row(
         modifier
@@ -676,7 +1081,7 @@ private fun HoldToTalkButton(
     ) {
         Icon(Icons.Default.Mic, null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (talking) "Talking…" else "Hold to talk", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(if (talking) "Hablando…" else "Mantén para hablar", fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -689,9 +1094,11 @@ private fun ControlsPanel(
     hasMicPermission: Boolean,
     speed: Int,
     cruiseActive: Boolean,
-    lightOn: Boolean,
-    lightingSupported: Boolean,
+    cruiseIntervalSeconds: Int,
     lightingSummary: String,
+    doubleLightActive: Boolean,
+    motionLightLevel: Int?,
+    motionLightDurationSeconds: Int?,
     presetThumbs: Map<Int, String>,
     presetThumbEpoch: Long,
     onReconnect: () -> Unit,
@@ -705,32 +1112,31 @@ private fun ControlsPanel(
     onTalkRelease: () -> Unit,
     onSpeed: (Int) -> Unit,
     onToggleCruise: () -> Unit,
-    onToggleLight: () -> Unit,
-    onLongPressLight: () -> Unit,
+    onCycleCruiseInterval: () -> Unit,
+    onSetLightAutomatic: () -> Unit,
+    onSetLightColor: () -> Unit,
+    onSetLightInfrared: () -> Unit,
+    onOpenLightSensitivity: () -> Unit,
+    onOpenLightDuration: () -> Unit,
+    onOpenMotionDetect: () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val hasStatusMessage = state is ConnectionState.Failed ||
-            state is ConnectionState.Disconnected ||
-            talkError != null
-        val useScrollableLayout = maxHeight < 300.dp || hasStatusMessage
+        // The controls area is always scrollable: short screens and large text
+        // must not clip the PTZ speed labels or lighting functions.
         val scrollState = rememberScrollState()
-        val panelModifier = if (useScrollableLayout) {
+        var speedExpanded by remember { mutableStateOf(false) }
+        Column(
             Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .verticalScroll(scrollState)
-        } else {
-            Modifier.fillMaxSize()
-        }
-
-        Column(
-            panelModifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = if (useScrollableLayout) {
-                Arrangement.spacedBy(8.dp)
-            } else {
-                Arrangement.SpaceEvenly
-            },
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state is ConnectionState.Failed || state is ConnectionState.Disconnected) {
+                val failureReason = (state as? ConnectionState.Failed)?.reason
+                val safetyPause = failureReason?.contains("Pausa de seguridad", ignoreCase = true) == true
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -740,12 +1146,17 @@ private fun ControlsPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        (state as? ConnectionState.Failed)?.reason ?: state.label,
+                        failureReason ?: state.label,
                         Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontSize = 12.sp,
                     )
-                    Button(onClick = onReconnect) { Text("Reconnect", fontSize = 12.sp) }
+                    Button(
+                        onClick = onReconnect,
+                        enabled = !safetyPause,
+                    ) {
+                        Text(if (safetyPause) "Esperando…" else "Reconectar", fontSize = 12.sp)
+                    }
                 }
             }
             talkError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
@@ -768,7 +1179,7 @@ private fun ControlsPanel(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "Pan · tilt · zoom",
+                            "Giro, inclinación y zoom",
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -798,54 +1209,123 @@ private fun ControlsPanel(
                 )
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Keep the slider away from the gesture bar and out of the way of
+            // the feature descriptions unless the user explicitly expands it.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
-                MiniToggle(
-                    icon = Icons.Default.Repeat,
-                    active = cruiseActive,
-                    label = "Cruise",
-                    onClick = onToggleCruise,
-                )
-                Box(
-                    Modifier.combinedClickable(
-                        onClick = onToggleLight,
-                        onLongClick = onLongPressLight,
-                    ),
+                TextButton(onClick = { speedExpanded = !speedExpanded }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Velocidad PTZ · $speed/10", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Icon(
+                        if (speedExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (speedExpanded) "Ocultar velocidad" else "Ajustar velocidad",
+                    )
+                }
+                if (speedExpanded) {
+                    Slider(
+                        value = speed.toFloat(),
+                        onValueChange = { onSpeed(it.toInt()) },
+                        valueRange = 0f..10f,
+                        steps = 9,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Lento", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Rápido", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Two visible rows, not a hidden horizontal carousel. The entire
+                // controls panel scrolls vertically and respects navigation gestures.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    MiniToggle(
-                        icon = if (lightOn) Icons.Default.LightMode else Icons.Default.DarkMode,
-                        active = lightOn || lightingSupported,
-                        label = when {
-                            !lightingSupported -> "Light?"
-                            lightOn -> "Light on"
-                            else -> "Light"
+                    LabeledMiniAction(
+                        icon = Icons.Default.Repeat,
+                        active = cruiseActive,
+                        label = "Recorrido",
+                        value = if (cruiseActive) "Activo" else "Detenido",
+                        onClick = onToggleCruise,
+                    )
+                    LabeledMiniAction(
+                        icon = Icons.Default.Repeat,
+                        active = false,
+                        label = "Intervalo",
+                        value = "${cruiseIntervalSeconds}s",
+                        onClick = onCycleCruiseInterval,
+                    )
+                    LabeledMiniAction(
+                        icon = Icons.Default.BrightnessAuto,
+                        active = doubleLightActive,
+                        label = "Luz",
+                        value = "Automático",
+                        onClick = onSetLightAutomatic,
+                    )
+                    LabeledMiniAction(
+                        icon = Icons.Default.LightMode,
+                        active = false,
+                        label = "Luz",
+                        value = "Color",
+                        onClick = onSetLightColor,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    LabeledMiniAction(
+                        icon = Icons.Default.Settings,
+                        active = false,
+                        label = "Luz",
+                        value = "Infrarrojo",
+                        onClick = onSetLightInfrared,
+                    )
+                    LabeledMiniAction(
+                        icon = Icons.Default.Settings,
+                        active = false,
+                        label = "Sensibilidad",
+                        value = when (motionLightLevel) {
+                            1 -> "Baja · 1"
+                            3 -> "Media · 3"
+                            5 -> "Alta · 5"
+                            6 -> "Muy alta · 6"
+                            null -> "Configurar"
+                            else -> "Nivel $motionLightLevel"
                         },
-                        onClick = onToggleLight,
+                        onClick = onOpenLightSensitivity,
+                    )
+                    LabeledMiniAction(
+                        icon = Icons.Default.LightMode,
+                        active = false,
+                        label = "Duración",
+                        value = motionLightDurationSeconds?.let { "${it}s" } ?: "Configurar",
+                        onClick = onOpenLightDuration,
+                    )
+                    LabeledMiniAction(
+                        icon = Icons.Default.Sensors,
+                        active = false,
+                        label = "Alerta",
+                        value = "Movimiento",
+                        onClick = onOpenMotionDetect,
                     )
                 }
                 Text(
                     lightingSummary,
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )
             }
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Speed", fontSize = 12.sp, modifier = Modifier.width(48.dp))
-                Slider(
-                    value = speed.toFloat(),
-                    onValueChange = { onSpeed(it.toInt()) },
-                    valueRange = 0f..10f,
-                    steps = 9,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("$speed", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
-            }
+
         }
     }
 }
@@ -863,19 +1343,19 @@ private fun CompactPtzPad(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PtzPadButton(Icons.Default.NorthWest, "Up-left", { onDown(PtzCommand.DIRECTION_LEFT_UP) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
-            PtzPadButton(Icons.Default.North, "Up", { onDown(PtzCommand.DIRECTION_UP) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
-            PtzPadButton(Icons.Default.NorthEast, "Up-right", { onDown(PtzCommand.DIRECTION_RIGHT_UP) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.NorthWest, "Arriba izquierda", { onDown(PtzCommand.DIRECTION_LEFT_UP) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.North, "Arriba", { onDown(PtzCommand.DIRECTION_UP) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.NorthEast, "Arriba derecha", { onDown(PtzCommand.DIRECTION_RIGHT_UP) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PtzPadButton(Icons.Default.West, "Left", { onDown(PtzCommand.DIRECTION_LEFT) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
-            PtzPadButton(Icons.Default.Stop, "Stop", onUp, onUp, onUp, sizeDp = 56, iconDp = 28)
-            PtzPadButton(Icons.Default.East, "Right", { onDown(PtzCommand.DIRECTION_RIGHT) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.West, "Izquierda", { onDown(PtzCommand.DIRECTION_LEFT) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.Stop, "Detener", onUp, onUp, onUp, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.East, "Derecha", { onDown(PtzCommand.DIRECTION_RIGHT) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PtzPadButton(Icons.Default.SouthWest, "Down-left", { onDown(PtzCommand.DIRECTION_LEFT_DOWN) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
-            PtzPadButton(Icons.Default.South, "Down", { onDown(PtzCommand.DIRECTION_DOWN) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
-            PtzPadButton(Icons.Default.SouthEast, "Down-right", { onDown(PtzCommand.DIRECTION_RIGHT_DOWN) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.SouthWest, "Abajo izquierda", { onDown(PtzCommand.DIRECTION_LEFT_DOWN) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.South, "Abajo", { onDown(PtzCommand.DIRECTION_DOWN) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
+            PtzPadButton(Icons.Default.SouthEast, "Abajo derecha", { onDown(PtzCommand.DIRECTION_RIGHT_DOWN) }, onUp, onCancel, sizeDp = 56, iconDp = 28)
         }
     }
 }
@@ -897,7 +1377,7 @@ private fun CompactPresets(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Tap go · hold save",
+                "Toca para ir · mantén para guardar",
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -912,7 +1392,10 @@ private fun CompactPresets(
                         val bmp = remember(path, thumbEpoch) {
                             path?.let { p ->
                                 val f = File(p)
-                                if (f.exists()) BitmapFactory.decodeFile(p)?.asImageBitmap() else null
+                                if (f.exists()) BitmapFactory.decodeFile(
+                        p,
+                        BitmapFactory.Options().apply { inSampleSize = 4 },
+                    )?.asImageBitmap() else null
                             }
                         }
                         Box(
@@ -966,7 +1449,7 @@ private fun CompactPresets(
             ) {
                 Icon(Icons.Default.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Send to screen", fontSize = 12.sp)
+                Text("Transmitir a pantalla", fontSize = 12.sp)
             }
         }
     }
@@ -982,60 +1465,96 @@ private fun LiveRecordingsPanel(
     progress: Long,
     playBuffering: Boolean,
     error: String?,
+    dvrOpen: Boolean,
+    dvrTime: String?,
+    dvrStatus: String?,
     onSelectDay: (String) -> Unit,
+    onPreviousDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onToday: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectTime: (String) -> Unit,
     onPlay: (RecordedFile) -> Unit,
     onDownload: (RecordedFile) -> Unit,
+    onPhoto: (RecordedFile) -> Unit,
+    onDvrSurfaceReady: (android.view.Surface) -> Unit,
+    onDvrSurfaceDestroyed: () -> Unit,
+    onCloseDvr: () -> Unit,
     onPlayRange: (date: String, startTime: String, endTime: String) -> Unit = { _, _, _ -> },
     onDownloadRange: (date: String, startTime: String, endTime: String) -> Unit = { _, _, _ -> },
 ) {
     val all = clips.orEmpty()
     val dayKeys = remember(all) { all.map { it.dayKey }.distinct().sortedDescending() }
-    val day = selectedDay ?: dayKeys.firstOrNull()
+    val today = remember { java.time.LocalDate.now() }
+    val day = selectedDay ?: dayKeys.firstOrNull() ?: today.toString()
+    val canGoNext = remember(day, today) {
+        runCatching { java.time.LocalDate.parse(day).isBefore(today) }.getOrDefault(false)
+    }
     val dayClips = remember(all, day) {
         all.filter { it.dayKey == day }.sortedByDescending { it.endTime.ifBlank { it.beginTime } }
+    }
+    var recordingsFilter by remember { mutableIntStateOf(0) } // 0 all, 1 events, 2 photos/alarms
+    var showTimeline by remember { mutableStateOf(false) }
+    val visibleDayClips = remember(dayClips, recordingsFilter) {
+        if (recordingsFilter != 0) dayClips.filter { it.hasActivity } else dayClips
     }
     val busy = downloading != null || playBuffering
 
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp)) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
 
+
+
         var exportExpanded by remember { mutableStateOf(false) }
 
-        if (dayKeys.isNotEmpty() || day != null) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            IconButton(onClick = onPreviousDay, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.West, "Día anterior", modifier = Modifier.size(18.dp))
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(recordingDayLabel(day), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(day, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onNextDay, enabled = canGoNext, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.East, "Día siguiente", modifier = Modifier.size(18.dp))
+            }
+            TextButton(onClick = onToday) { Text("Hoy", fontSize = 10.sp) }
+            IconButton(onClick = onRefresh, enabled = !querying && !busy, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Refresh, "Actualizar grabaciones", modifier = Modifier.size(18.dp))
+            }
+            TimeRangeExportToggle(
+                expanded = exportExpanded,
+                onToggle = { exportExpanded = !exportExpanded },
+            )
+        }
+
+        if (dayKeys.isNotEmpty()) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    dayKeys.forEach { key ->
-                        val count = all.count { it.dayKey == key }
-                        RecordingDayChip(
-                            label = recordingDayLabel(key),
-                            count = count,
-                            selected = key == day,
-                            onClick = { onSelectDay(key) },
-                        )
-                    }
-                }
-                if (day != null) {
-                    TimeRangeExportToggle(
-                        expanded = exportExpanded,
-                        onToggle = { exportExpanded = !exportExpanded },
+                dayKeys.forEach { key ->
+                    val count = all.count { it.dayKey == key }
+                    RecordingDayChip(
+                        label = recordingDayLabel(key),
+                        count = count,
+                        selected = key == day,
+                        onClick = { onSelectDay(key) },
                     )
                 }
             }
         }
 
-        if (exportExpanded && day != null) {
+        if (exportExpanded) {
             TimeRangeExportPanel(
                 selectedDay = day,
                 busy = busy,
@@ -1044,10 +1563,40 @@ private fun LiveRecordingsPanel(
             )
         }
 
-        if (day != null && dayClips.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            TextButton(onClick = { recordingsFilter = 0 }) {
+                Text(if (recordingsFilter == 0) "✓ Todas" else "Todas", fontSize = 10.sp)
+            }
+            TextButton(onClick = { recordingsFilter = 1 }) {
+                Text(if (recordingsFilter == 1) "✓ Eventos" else "Eventos", fontSize = 10.sp)
+            }
+            TextButton(onClick = { recordingsFilter = 2; showTimeline = false }) {
+                Text(if (recordingsFilter == 2) "✓ Fotos/Alarmas" else "Fotos/Alarmas", fontSize = 10.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            if (recordingsFilter != 2) {
+                TextButton(onClick = { showTimeline = !showTimeline }) {
+                    Text(if (showTimeline) "Línea" else "Lista", fontSize = 10.sp)
+                }
+            }
+        }
+
+        if (recordingsFilter == 2) {
+            Text(
+                "Fotos de eventos: toca la imagen para verla y comprobar su calidad antes de guardar.",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (showTimeline && recordingsFilter != 2 && visibleDayClips.isNotEmpty()) {
             RecordingDayTimeline(
                 day = day,
-                clips = dayClips,
+                clips = visibleDayClips,
                 compact = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1056,6 +1605,7 @@ private fun LiveRecordingsPanel(
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 onClipClick = onPlay,
+                onTimeSelected = onSelectTime,
             )
         }
 
@@ -1067,8 +1617,12 @@ private fun LiveRecordingsPanel(
                     .align(Alignment.CenterHorizontally),
                 strokeWidth = 2.dp,
             )
-            dayClips.isEmpty() -> Text(
-                if (querying) "Loading…" else "No recordings for this day.",
+            visibleDayClips.isEmpty() -> Text(
+                if (querying) "Cargando…" else if (recordingsFilter == 2)
+                    "No hay grabaciones de movimiento/alarma este día."
+                else if (recordingsFilter == 1)
+                    "No hay eventos de movimiento/alarma para este día."
+                else "No hay grabaciones para este día.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 8.dp),
@@ -1079,14 +1633,15 @@ private fun LiveRecordingsPanel(
                     .fillMaxSize()
                     .padding(top = 4.dp),
             ) {
-                items(dayClips, key = { it.fileName + it.beginTime }) { clip ->
+                items(visibleDayClips, key = { it.fileName + it.beginTime }) { clip ->
                     LiveClipRow(
                         clip = clip,
                         downloading = downloading == clip.fileName,
                         progress = if (downloading == clip.fileName) progress else 0,
                         busy = busy,
-                        onPlay = { onPlay(clip) },
+                        onPlay = { if (recordingsFilter == 2) onPhoto(clip) else onPlay(clip) },
                         onDownload = { onDownload(clip) },
+                        photoMode = recordingsFilter == 2,
                     )
                 }
             }
@@ -1108,7 +1663,7 @@ private fun RecordingDayChip(label: String, count: Int, selected: Boolean, onCli
     ) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "$count",
+            "· $count grab.",
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1124,6 +1679,7 @@ private fun LiveClipRow(
     busy: Boolean,
     onPlay: () -> Unit,
     onDownload: () -> Unit,
+    photoMode: Boolean = false,
 ) {
     val activityGreen = Color(0xFF22C55E)
     Row(
@@ -1172,7 +1728,11 @@ private fun LiveClipRow(
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(clip.beginTime.substringAfter(' ', clip.beginTime), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "${clip.beginTime.substringAfter(' ', clip.beginTime)} → ${clip.endTime.substringAfter(' ', clip.endTime)}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         clip.activityLabel,
@@ -1180,25 +1740,38 @@ private fun LiveClipRow(
                         fontWeight = FontWeight.SemiBold,
                         color = if (clip.hasActivity) activityGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (clip.durationLabel.isNotBlank()) {
+                        Text("·", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(clip.durationLabel, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (clip.sizeText.isNotBlank()) {
+                        Text("·", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(clip.sizeText, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("·", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         when {
                             downloading -> "%.1f MB…".format(progress / 1e6)
-                            clip.isDownloaded -> "On device"
-                            else -> "On camera"
+                            clip.isDownloaded -> "En el teléfono"
+                            else -> "En la cámara"
                         },
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-            if (!clip.isDownloaded) {
+            Icon(
+                if (photoMode) Icons.Default.CameraAlt else Icons.Default.PlayArrow,
+                if (photoMode) "Ver foto del evento" else "Reproducir grabación",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            if (!photoMode && !clip.isDownloaded) {
                 IconButton(onClick = onDownload, enabled = !busy || downloading, modifier = Modifier.size(32.dp)) {
                     if (downloading) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.CloudDownload, "Download", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.CloudDownload, "Guardar evidencia FHD original", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -1210,8 +1783,8 @@ private fun recordingDayLabel(day: String): String {
     val parsed = runCatching { java.time.LocalDate.parse(day) }.getOrNull() ?: return day
     val today = java.time.LocalDate.now()
     return when (parsed) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
+        today -> "Hoy"
+        today.minusDays(1) -> "Ayer"
         else -> parsed.format(java.time.format.DateTimeFormatter.ofPattern("EEE MMM d"))
     }
 }
@@ -1221,19 +1794,35 @@ private fun SavedMediaPanel(
     items: List<com.voidnullvalue.icseelocal.storage.LocalMediaItem>,
     onOpen: (com.voidnullvalue.icseelocal.storage.LocalMediaItem) -> Unit,
 ) {
+    var filter by remember { mutableStateOf(0) }
+    val visibleItems = when (filter) {
+        1 -> items.filter { !it.isVideo }
+        2 -> items.filter { it.isVideo }
+        else -> items
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text("Screenshots & downloads", fontWeight = FontWeight.SemiBold)
+        Text("Capturas y descargas", fontWeight = FontWeight.SemiBold)
         Text(
-            "From Pictures/Movies → iCSeeLocalControl",
+            "Carpetas Pictures/Movies → iCSeeLocalControl",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp),
         )
-        if (items.isEmpty()) {
-            Text("No saved media yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Todos", "Fotografías", "Videos").forEachIndexed { index, title ->
+                TextButton(onClick = { filter = index }) {
+                    Text(title, fontWeight = if (filter == index) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+        }
+        if (visibleItems.isEmpty()) {
+            Text(
+                if (items.isEmpty()) "Aún no hay archivos guardados." else "No hay archivos de este tipo en Guardados.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-                items(items, key = { it.uri }) { item ->
+                items(visibleItems, key = { it.uri }) { item ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -1250,17 +1839,13 @@ private fun SavedMediaPanel(
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                if (item.isVideo) Icons.Default.Videocam else Icons.Default.CameraAlt,
-                                null,
-                                Modifier.size(22.dp),
-                            )
+                            SavedMediaThumbnail(item)
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.displayName, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             Text(
-                                if (item.isVideo) "Video" else "Screenshot",
+                                if (item.isVideo) "Video" else "Captura",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1274,6 +1859,35 @@ private fun SavedMediaPanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SavedMediaThumbnail(
+    item: com.voidnullvalue.icseelocal.storage.LocalMediaItem,
+) {
+    val context = LocalContext.current
+    val thumbPath by produceState<String?>(initialValue = null, item.uri) {
+        value = withContext(Dispatchers.IO) {
+            com.voidnullvalue.icseelocal.storage.LocalMediaLibrary
+                .thumbnailFor(context, item)
+                ?.absolutePath
+        }
+    }
+    val bmp = remember(thumbPath) {
+        thumbPath?.let { path ->
+            val f = File(path)
+            if (f.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null
+        }
+    }
+    if (bmp != null) {
+        Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    } else {
+        Icon(
+            if (item.isVideo) Icons.Default.Videocam else Icons.Default.CameraAlt,
+            null,
+            Modifier.size(22.dp),
+        )
     }
 }
 
@@ -1301,7 +1915,7 @@ private fun SavedImageDialog(uri: String, onDismiss: () -> Unit) {
             if (bitmap != null) {
                 Image(
                     bitmap = bitmap,
-                    contentDescription = "Screenshot",
+                    contentDescription = "Captura",
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(12.dp),
@@ -1309,7 +1923,7 @@ private fun SavedImageDialog(uri: String, onDismiss: () -> Unit) {
                 )
             } else {
                 Text(
-                    "Couldn’t open image",
+                    "No se pudo abrir la imagen",
                     color = Color.White,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -1322,36 +1936,47 @@ private fun SavedImageDialog(uri: String, onDismiss: () -> Unit) {
                     .clip(CircleShape)
                     .background(OverlayBg),
             ) {
-                Icon(Icons.Default.Close, "Close", tint = Color.White)
+                Icon(Icons.Default.Close, "Cerrar", tint = Color.White)
             }
         }
     }
 }
 
 @Composable
-private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TabChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    Text(
-        label,
-        modifier = Modifier
+    Box(
+        modifier
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        fontSize = 13.sp,
-    )
+            .padding(horizontal = 3.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 11.sp,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
-private fun ActionChip(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun ActionChip(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.72f },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1370,6 +1995,31 @@ private fun ActionIcon(icon: ImageVector, onClick: () -> Unit, tint: Color = Mat
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun LabeledMiniAction(
+    icon: ImageVector,
+    active: Boolean,
+    label: String,
+    value: String? = null,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(66.dp),
+    ) {
+        MiniToggle(icon = icon, active = active, label = label, onClick = onClick)
+        Text(label, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        value?.let {
+            Text(
+                it,
+                fontSize = 8.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1395,6 +2045,32 @@ private fun SmallOverlayBtn(icon: ImageVector, desc: String, onClick: () -> Unit
         Icon(icon, desc, tint = Color.White, modifier = Modifier.size(18.dp))
     }
 }
+
+private data class ActiveNetworkStatus(val transport: String, val internetLabel: String)
+
+private fun inspectActiveNetwork(context: Context): ActiveNetworkStatus {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return ActiveNetworkStatus("No disponible", "Sin verificar")
+    val network = manager.activeNetwork ?: return ActiveNetworkStatus("Sin red activa", "No validado")
+    val caps = manager.getNetworkCapabilities(network)
+        ?: return ActiveNetworkStatus("Red sin información", "Sin verificar")
+    val transport = when {
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+        else -> "Otra red"
+    }
+    val internetLabel = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+        "Validado por Android"
+    } else {
+        "No validado por Android"
+    }
+    return ActiveNetworkStatus(transport, internetLabel)
+}
+
+private fun formatObservedRate(bps: Long): String =
+    if (bps < 0L) "No disponible" else formatBitrate(bps)
 
 private fun formatBitrate(bps: Long): String {
     val kbps = bps / 1000.0
@@ -1432,7 +2108,7 @@ private fun FunkytownDanceDialog(onDismiss: () -> Unit, onStart: () -> Unit) {
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).clip(CircleShape).background(OverlayBg),
             ) {
-                Icon(Icons.Default.Close, "Stop", tint = Color.White)
+                Icon(Icons.Default.Close, "Detener", tint = Color.White)
             }
         }
     }
@@ -1455,10 +2131,10 @@ private fun TimeRangeExportToggle(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text("Export", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text("Exportar", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Icon(
             if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            contentDescription = if (expanded) "Collapse export" else "Export by time range",
+            contentDescription = if (expanded) "Ocultar selección por horario" else "Seleccionar por horario",
             modifier = Modifier.size(16.dp),
         )
     }
@@ -1485,18 +2161,18 @@ private fun TimeRangeExportPanel(
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(
-            "Export by time · $selectedDay",
+            "Exportar por horario · $selectedDay",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Start", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Inicio", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TimeSpinner(hour = startHour, minute = startMinute, onHourChange = { startHour = it }, onMinuteChange = { startMinute = it })
             }
             Column(Modifier.weight(1f)) {
-                Text("End", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Fin", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TimeSpinner(hour = endHour, minute = endMinute, onHourChange = { endHour = it }, onMinuteChange = { endMinute = it })
             }
         }
@@ -1513,7 +2189,7 @@ private fun TimeRangeExportPanel(
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Play", fontSize = 11.sp)
+                Text("Reproducir", fontSize = 11.sp)
             }
             Button(
                 onClick = { onDownload(selectedDay, startStr, endStr) },
@@ -1523,7 +2199,7 @@ private fun TimeRangeExportPanel(
             ) {
                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(4.dp))
-                Text("Save", fontSize = 11.sp)
+                Text("Guardar", fontSize = 11.sp)
             }
         }
     }

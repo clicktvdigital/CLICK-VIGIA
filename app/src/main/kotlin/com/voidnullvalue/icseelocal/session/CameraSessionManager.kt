@@ -8,6 +8,7 @@ import com.voidnullvalue.icseelocal.model.ConnectionStateMachine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,25 +16,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns the connection lifecycle for one camera: state machine transitions and
- * keepalive. Single owner per camera connection -- create one instance per active
- * camera, not shared.
+ * Owns the connection lifecycle for one camera: state machine transitions,
+ * keepalive and a bounded reconnect after an unexpected link drop.
  *
- * **No automatic reconnect.** The session is established once (when a screen that
- * needs it comes into view) and, if the link drops, transitions to Failed and
- * stays there until the user explicitly reconnects. Auto-reconnect was removed
- * deliberately: each reconnect is a real DVRIP login, remote access (e.g. over a
- * VPN) is not a working scenario for this app anyway, and an unattended
- * reconnect loop firing logins at an unreachable/flaky camera is exactly what
- * tripped its Ret:205 login-rate lockout. Live video (RTSP) is independent of this
- * control session and keeps playing across any drop, so there is little cost to
- * waiting for a deliberate reconnect.
- *
- * Login is live-verified end-to-end against the target camera (see
- * [DvripLoginNegotiator] / PROTOCOL_NOTES.md "Login -- LIVE AUTHENTICATION
- * CONFIRMED"): Disconnected -> Connecting -> NegotiatingCrypto ->
- * Authenticating -> Authenticated, with real keepalive/PTZ/OPTalk commands
- * subsequently accepted by the camera in that state.
+ * Reconnect is intentionally conservative: only a session that was already
+ * authenticated is retried, at 2 s / 5 s / 10 s, and every login still passes
+ * through [LoginRateLimiter]. Manual disconnect never reconnects in the
+ * background.
  */
 class CameraSessionManager(
     private val host: String,
@@ -44,6 +33,7 @@ class CameraSessionManager(
     // instance shared across every manager it builds for the same camera so the
     // Ret:205 rate ceiling survives this manager being torn down and rebuilt.
     private val loginRateLimiter: LoginRateLimiter = LoginRateLimiter(),
+    val clockCoordinator: CameraClockCoordinator = CameraClockCoordinator(),
 ) {
     private val ownerJob = SupervisorJob()
     private val scope = CoroutineScope(ownerJob + Dispatchers.IO)
@@ -66,6 +56,9 @@ class CameraSessionManager(
     private var transport: DvripTransport? = null
     private var keepalive: KeepaliveTask? = null
     private var connectJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var clockCheckJob: Job? = null
+    private var lastCredentials: CameraCredentials? = null
 
     /** Read-only access to the control connection's transport for diagnostics (byte counters, last message id, etc). */
     val controlTransport: DvripTransport? get() = transport
@@ -82,26 +75,31 @@ class CameraSessionManager(
         _state.value = to
     }
 
-    /** Manual connect / manual reconnect entry point (also used by the UI's reconnect button). */
+    /** Manual connect / reconnect entry point. */
     fun connect(credentials: CameraCredentials) {
-        // A manual connect can arrive in ANY state -- notably Authenticated: the
-        // device-management screen reconnects the live session right after an
-        // in-session password/username change, and the UI's reconnect button can be
-        // tapped while still connected. attemptConnect opens with a transition to
-        // Connecting, which the state machine only permits from Disconnected/Failed
-        // -- entering it straight from Authenticated (or Streaming/NegotiatingCrypto/
-        // Authenticating) throws. So tear any existing session down to a clean
-        // Disconnected baseline first; from there the Connecting transition is legal.
-        disconnect()
+        // Manual action always wins over a pending automatic retry.
+        resetSession(clearCredentials = false)
+        lastCredentials = credentials
         connectJob = scope.launch { attemptConnect(credentials) }
     }
 
     fun disconnect() {
+        resetSession(clearCredentials = true)
+    }
+
+    private fun resetSession(clearCredentials: Boolean) {
+        clockCheckJob?.cancel()
+        clockCheckJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         connectJob?.cancel()
+        connectJob = null
         keepalive?.stop()
+        keepalive = null
         transport?.close()
         transport = null
         commandChannel = null
+        if (clearCredentials) lastCredentials = null
         if (ConnectionStateMachine.canTransition(_state.value, ConnectionState.Disconnected)) {
             _state.value = ConnectionState.Disconnected
         }
@@ -110,13 +108,29 @@ class CameraSessionManager(
     private suspend fun attemptConnect(credentials: CameraCredentials) {
         transition(ConnectionState.Connecting)
         if (!loginRateLimiter.tryAcquire()) {
+            val waitMs = loginRateLimiter.millisUntilAvailable().coerceAtLeast(1_000L)
+            val seconds = ((waitMs + 999L) / 1_000L).coerceAtLeast(1L)
+            val friendlyWait = if (seconds >= 60L) {
+                val minutes = (seconds + 59L) / 60L
+                "$minutes min"
+            } else {
+                "$seconds s"
+            }
             transition(
                 ConnectionState.Failed(
-                    "Paused to protect the camera: too many or too-frequent logins (usually a flaky " +
-                        "connection). Rapid repeated logins trip this camera's own Ret:205 lockout, so the " +
-                        "app backs off rather than keep hammering it -- wait a minute, then tap Reconnect.",
+                    "Pausa de seguridad: se alcanzó el límite de intentos de acceso. " +
+                        "Reconexión automática en $friendlyWait; no hace falta pulsar varias veces.",
                 ),
             )
+
+            // V18: the old Reconnect button could never succeed while our own
+            // rolling-window limiter was full. Keep one cancellable delayed retry
+            // inside the same connect job. Pressing Reconnect again merely cancels
+            // and reschedules this one wait; it never hammers the camera.
+            delay(waitMs + 250L)
+            if (lastCredentials != credentials || _state.value !is ConnectionState.Failed) return
+            _state.value = ConnectionState.Disconnected
+            attemptConnect(credentials)
             return
         }
         // Each attemptConnect establishes a *new* DVRIP session (new login, new
@@ -154,13 +168,22 @@ class CameraSessionManager(
                 // A dropped keepalive means the link is gone. Do NOT relogin -- tear
                 // down and report it, and let the user reconnect on purpose. See the
                 // class doc on why auto-reconnect was removed.
-                onFailure = { onConnectionLost("keepalive failed: ${it.message}") },
+                onFailure = { onConnectionLost("falló la comprobación de enlace") },
             ).also { it.start(scope) }
             // Authenticated is an externally-observable StateFlow value. Publish
             // it only after the resources its contract promises are initialized;
             // collectors otherwise race this coroutine and can observe null
             // controlTransport/commandChannel values.
             transition(ConnectionState.Authenticated(session.sessionId, session.aliveIntervalSeconds))
+            // Check time on this authenticated socket; no new login and no background service.
+            clockCheckJob?.cancel()
+            clockCheckJob = scope.launch {
+                delay(2_500L) // Allow the screen's initial system info requests to settle.
+                while (transport === t && t.isConnected) {
+                    runCatching { clockCoordinator.sync(t, channel, session.sessionId, manual = false) }
+                    delay(CameraClockCoordinator.ACTIVE_CHECK_INTERVAL_MS)
+                }
+            }
         } catch (e: Exception) {
             t.close()
             transport = null
@@ -169,7 +192,7 @@ class CameraSessionManager(
                     System.currentTimeMillis(),
                     CommandHistoryEntry.Direction.RECEIVED,
                     0,
-                    "connect failed: ${e.message}",
+                    "falló la conexión: ${e.message}",
                 ),
             )
             val authRejection = e as? LoginNegotiationBlockedException
@@ -181,30 +204,57 @@ class CameraSessionManager(
         }
     }
 
-    /** A live session's link dropped. Tear it down and surface it; never auto-relogin. */
+    /** Unexpected control-link drop: close the dead socket and retry conservatively. */
     private fun onConnectionLost(reason: String) {
+        clockCheckJob?.cancel()
+        clockCheckJob = null
         keepalive?.stop()
+        keepalive = null
         transport?.close()
         transport = null
         commandChannel = null
-        val failed = ConnectionState.Failed("Connection to the camera was lost ($reason). Tap Reconnect.")
+        val failed = ConnectionState.Failed("Se perdió la conexión con la cámara ($reason). Reconectando…")
         if (ConnectionStateMachine.canTransition(_state.value, failed)) {
             _state.value = failed
+        }
+        scheduleReconnect()
+    }
+
+    private fun scheduleReconnect() {
+        val credentials = lastCredentials ?: return
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            for (waitMs in RECONNECT_DELAYS_MS) {
+                delay(waitMs)
+                if (_state.value !is ConnectionState.Failed) return@launch
+                attemptConnect(credentials)
+                if (_state.value is ConnectionState.Authenticated) return@launch
+
+                val reason = (_state.value as? ConnectionState.Failed)?.reason.orEmpty()
+                // Do not keep retrying authentication failures or a safety-limit pause.
+                if (reason.contains("Ret:205", ignoreCase = true) ||
+                    reason.contains("credenciales", ignoreCase = true) ||
+                    reason.contains("Pausa de seguridad", ignoreCase = true)
+                ) return@launch
+            }
         }
     }
 
     private fun authFailureReason(e: LoginNegotiationBlockedException): String =
         if (e.isAccountLocked) {
-            "Login temporarily locked by the camera after repeated attempts (Ret:205). " +
-                "Wait a few minutes (or power-cycle the camera) before trying again, then " +
-                "reconnect once with the correct credentials."
+            "La cámara bloqueó temporalmente el acceso (Ret:205). Espera unos minutos " +
+                "antes de volver a intentarlo; si persiste, reinicia la cámara y conecta una sola vez."
         } else {
-            "Login rejected by the camera (Ret:${e.ret}). Check the username and password."
+            "La cámara rechazó las credenciales (Ret:${e.ret}). Revisa el usuario y la contraseña."
         }
 
     /** Releases everything; this manager instance must not be reused after calling shutdown(). */
     fun shutdown() {
         disconnect()
         ownerJob.cancel()
+    }
+
+    companion object {
+        private val RECONNECT_DELAYS_MS = longArrayOf(2_000L, 5_000L, 10_000L)
     }
 }

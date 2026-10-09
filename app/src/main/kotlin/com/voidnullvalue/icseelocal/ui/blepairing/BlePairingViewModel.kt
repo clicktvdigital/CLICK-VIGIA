@@ -61,7 +61,7 @@ class BlePairingViewModel(application: Application) : AndroidViewModel(applicati
                     seen[beacon.address] = beacon
                     _beacons.value = seen.values.toList()
                 }
-            }.onFailure { _scanError.value = it.message ?: "BLE scan failed" }
+            }.onFailure { _scanError.value = it.message ?: "Falló la búsqueda por Bluetooth" }
         }
     }
 
@@ -115,7 +115,7 @@ class BlePairingViewModel(application: Application) : AndroidViewModel(applicati
                 _credentialChangeState.value = CredentialChangeState.Success
             } else {
                 val failure = result as ChangeRandomUserClient.Result.Failure
-                _credentialChangeState.value = CredentialChangeState.Failed(failure.detail ?: "Failed to set credentials")
+                _credentialChangeState.value = CredentialChangeState.Failed(failure.detail ?: "No se pudieron enviar los datos de acceso")
             }
         }
     }

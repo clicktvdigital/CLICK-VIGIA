@@ -40,7 +40,7 @@ class CameraListViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _discovered = MutableStateFlow<List<DiscoveryBeacon>>(emptyList())
 
-    // Cameras already saved must never also appear in "Discovered on LAN" --
+    // Cameras already saved must never also appear in "Encontrada en la red local" --
     // both lists render in the same LazyColumn keyed by the same identity
     // (beacon.identityKey == CameraDescriptor.id), and Compose crashes on a
     // duplicate key across items() calls in one scope.

@@ -1,5 +1,8 @@
 package com.voidnullvalue.icseelocal.ui.diagnostics
 
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,6 +15,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.media3.common.util.UnstableApi
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -31,22 +39,26 @@ import com.voidnullvalue.icseelocal.ui.live.LiveControlViewModel
  * this app does not use Navigation-Compose) so the numbers shown are for
  * whichever camera is currently open, live.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun DiagnosticsScreen(
     onBack: () -> Unit,
     viewModel: LiveControlViewModel = viewModel(),
 ) {
+    val context = LocalContext.current
     val camera by viewModel.camera.collectAsState()
     val state by viewModel.connectionState.collectAsState()
     val videoStats by viewModel.videoStats.collectAsState()
+    val networkDiagnostic by viewModel.networkDiagnostic.collectAsState()
+    val autoSupportRunning by viewModel.autoSupportRunning.collectAsState()
+    val autoSupportReport by viewModel.autoSupportReport.collectAsState()
 
-    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Diagnostics", onBack = onBack) { padding ->
+    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Diagnóstico", onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
-            DiagnosticRow("Connection state", state.label)
-            DiagnosticRow("Camera address", camera?.let { "${it.host}:${it.dvripPort}" } ?: "-")
+            DiagnosticRow("Estado de conexión", state.label)
+            DiagnosticRow("Dirección de la cámara", camera?.let { "${it.host}:${it.dvripPort}" } ?: "-")
             DiagnosticRow(
-                "Authenticated session ID",
+                "Identificador de sesión",
                 when (state) {
                     is ConnectionState.Authenticated -> "0x%08X".format((state as ConnectionState.Authenticated).sessionId.toLong())
                     is ConnectionState.Streaming -> "0x%08X".format((state as ConnectionState.Streaming).sessionId.toLong())
@@ -54,26 +66,49 @@ fun DiagnosticsScreen(
                 },
             )
             DiagnosticRow(
-                "Keepalive interval",
+                "Intervalo de mantenimiento de conexión",
                 when (state) {
                     is ConnectionState.Authenticated -> "${(state as ConnectionState.Authenticated).aliveIntervalSeconds}s"
                     else -> "-"
                 },
             )
             DiagnosticRow(
-                "Last error",
+                "Último error",
                 when (state) {
                     is ConnectionState.Failed -> (state as ConnectionState.Failed).reason
                     else -> "-"
                 },
             )
-            DiagnosticRow("Video bytes received", videoStats.videoBytesReceived.toString())
-            DiagnosticRow("DVRIP media frames", videoStats.dvripMediaFrames.toString())
-            DiagnosticRow("Detected codec", videoStats.detectedCodec.toString())
-            DiagnosticRow("Frames decoded", videoStats.framesDecoded.toString())
-            DiagnosticRow("Frames dropped", videoStats.framesDropped.toString())
-            DiagnosticRow("Decoder errors", videoStats.decoderErrors.toString())
-            DiagnosticRow("Video last error", videoStats.lastError ?: "-")
+            DiagnosticRow("Bytes de video recibidos", videoStats.videoBytesReceived.toString())
+            DiagnosticRow("Tramas multimedia DVRIP", videoStats.dvripMediaFrames.toString())
+            DiagnosticRow("Códec detectado", videoStats.detectedCodec.toString())
+            DiagnosticRow("Cuadros decodificados", videoStats.framesDecoded.toString())
+            DiagnosticRow("Cuadros descartados", videoStats.framesDropped.toString())
+            DiagnosticRow("Errores de decodificación", videoStats.decoderErrors.toString())
+            DiagnosticRow("Último error de video", videoStats.lastError ?: "-")
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Text("Autosoporte · analizar y recuperar", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("Analiza teléfono → red local → puertos de cámara → video y sesión. " +
+                "Recupera únicamente lo necesario y respeta los límites de acceso.")
+            Button(onClick = viewModel::runAutoSupport, enabled = !autoSupportRunning) {
+                Text(if (autoSupportRunning) "Autosoporte trabajando…" else "Iniciar Autosoporte")
+            }
+            Text(autoSupportReport, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Text("Herramientas manuales", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("El análisis de red y refrescar el video no consumen intentos de acceso DVRIP.")
+            Button(onClick = viewModel::analyzeNetwork) { Text("Analizar conexión (DNS y puertos)") }
+            Text(networkDiagnostic, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            Button(onClick = viewModel::refreshVideoOnly) { Text("Refrescar solo video RTSP") }
+            Button(onClick = viewModel::clearTemporaryThumbCache) { Text("Limpiar miniaturas temporales") }
+            Button(onClick = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }) {
+                Text("Abrir ajustes Wi-Fi del teléfono")
+            }
+            Text("Para iniciar sesión DVRIP nuevamente, usa Reconectar en Controles solo cuando haya terminado la pausa. Esta pantalla no reinicia el Wi-Fi del teléfono ni limpia su DNS global.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         }
     }
 }

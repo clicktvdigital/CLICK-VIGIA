@@ -33,7 +33,7 @@ internal object XmClipParser {
     }
 
     fun parse(raw: ByteArray): Parsed {
-        require(raw.isNotEmpty()) { "downloaded clip is empty (0 bytes) — Claim/DownloadStart likely failed" }
+        require(raw.isNotEmpty()) { "La cámara no entregó datos de la grabación" }
 
         // 1) Top-level Annex-B split (the live-confirmed layout).
         parseHevc(splitAnnexB(raw))?.let { return Parsed.Hevc(it) }
@@ -64,7 +64,7 @@ internal object XmClipParser {
             .take(32)
             .map { nal -> if (nal.isEmpty()) -1 else hevcType(nal) }
         throw IllegalArgumentException(
-            "no H.264/H.265 parameter sets found in clip " +
+            "No se encontraron parámetros H.264/H.265 en la grabación " +
                 "(${raw.size} bytes, first NAL types=$types)",
         )
     }
@@ -207,7 +207,7 @@ object XmHevcMuxer {
         // Prefer true IDR (19/20) over CRA/BLA. Starting on CRA leaves RASL
         // pictures that reference dropped frames → classic brief green flash.
         val frames = dropUntilHevcCleanRandomAccess(track.frames)
-        require(frames.isNotEmpty()) { "no HEVC keyframe in clip yet" }
+        require(frames.isNotEmpty()) { "Todavía no se recibió un fotograma clave HEVC" }
         val format = android.media.MediaFormat.createVideoFormat("video/hevc", w, h).apply {
             val csd = ByteArrayOutputStream()
             listOfNotNull(track.vps, track.sps, track.pps).forEach {
@@ -229,7 +229,7 @@ object XmHevcMuxer {
         val (w, h) = AvcSps.dimensions(track.sps)
         require(w > 0 && h > 0) { "invalid AVC dimensions ${w}x$h" }
         val frames = dropUntilKey(track.frames) { nal -> (nal[0].toInt() and 0x1F) == 5 }
-        require(frames.isNotEmpty()) { "no H.264 IDR in clip yet" }
+        require(frames.isNotEmpty()) { "Todavía no se recibió un fotograma clave H.264" }
         val format = android.media.MediaFormat.createVideoFormat("video/avc", w, h).apply {
             setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(START_CODE + track.sps))
             track.pps?.let { setByteBuffer("csd-1", java.nio.ByteBuffer.wrap(START_CODE + it)) }

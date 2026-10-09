@@ -29,17 +29,18 @@ sealed class EditableJson {
     class Arr(val items: List<EditableJson>) : EditableJson()
 
     /** [kind] remembers the original JSON type so the value round-trips as the same type even if edited as text. */
-    class Prim(initial: String, val kind: Kind) : EditableJson() {
+    class Prim(val initial: String, val kind: Kind, val fieldKey: String = "") : EditableJson() {
         enum class Kind { STRING, INT, LONG, DOUBLE, BOOLEAN }
         val text = mutableStateOf(initial)
+        val inputError = mutableStateOf<String?>(null)
     }
 
     object Null : EditableJson()
 
     companion object {
-        fun from(element: JsonElement): EditableJson = when (element) {
-            is JsonObject -> Obj(element.entries.map { (k, v) -> k to from(v) })
-            is JsonArray -> Arr(element.map { from(it) })
+        fun from(element: JsonElement, key: String = ""): EditableJson = when (element) {
+            is JsonObject -> Obj(element.entries.map { (k, v) -> k to from(v, k) })
+            is JsonArray -> Arr(element.map { from(it, key) })
             is JsonNull -> Null
             is JsonPrimitive -> {
                 val kind = when {
@@ -50,7 +51,7 @@ sealed class EditableJson {
                     element.doubleOrNull != null -> Prim.Kind.DOUBLE
                     else -> Prim.Kind.STRING
                 }
-                Prim(element.content, kind)
+                Prim(element.content, kind, key)
             }
         }
     }
@@ -62,9 +63,22 @@ fun EditableJson.toJsonElement(): JsonElement = when (this) {
     is EditableJson.Null -> JsonNull
     is EditableJson.Prim -> when (kind) {
         EditableJson.Prim.Kind.STRING -> JsonPrimitive(text.value)
-        EditableJson.Prim.Kind.BOOLEAN -> JsonPrimitive(text.value.toBooleanStrictOrNull() ?: false)
-        EditableJson.Prim.Kind.INT -> JsonPrimitive(text.value.toIntOrNull() ?: 0)
-        EditableJson.Prim.Kind.LONG -> JsonPrimitive(text.value.toLongOrNull() ?: 0L)
-        EditableJson.Prim.Kind.DOUBLE -> JsonPrimitive(text.value.toDoubleOrNull() ?: 0.0)
+        EditableJson.Prim.Kind.BOOLEAN -> JsonPrimitive(requireNotNull(text.value.toBooleanStrictOrNull()))
+        EditableJson.Prim.Kind.INT -> JsonPrimitive(requireNotNull(text.value.toIntOrNull()))
+        EditableJson.Prim.Kind.LONG -> JsonPrimitive(requireNotNull(text.value.toLongOrNull()))
+        EditableJson.Prim.Kind.DOUBLE -> JsonPrimitive(requireNotNull(text.value.toDoubleOrNull()))
+    }
+}
+
+fun EditableJson.hasInvalidInput(): Boolean = when (this) {
+    is EditableJson.Obj -> entries.any { it.second.hasInvalidInput() }
+    is EditableJson.Arr -> items.any { it.hasInvalidInput() }
+    is EditableJson.Null -> false
+    is EditableJson.Prim -> inputError.value != null || when (kind) {
+        EditableJson.Prim.Kind.INT -> text.value.toIntOrNull() == null
+        EditableJson.Prim.Kind.LONG -> text.value.toLongOrNull() == null
+        EditableJson.Prim.Kind.DOUBLE -> text.value.toDoubleOrNull()?.isFinite() != true
+        EditableJson.Prim.Kind.BOOLEAN -> text.value.toBooleanStrictOrNull() == null
+        EditableJson.Prim.Kind.STRING -> fieldKey == "TimeSection" && text.value != initial && !SettingValueCodec.validTimeSection(text.value)
     }
 }

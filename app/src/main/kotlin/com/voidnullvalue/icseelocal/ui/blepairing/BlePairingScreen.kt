@@ -78,14 +78,14 @@ fun BlePairingScreen(
     }
     DisposableEffect(Unit) { onDispose { viewModel.stopScan() } }
 
-    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Pair via Bluetooth", onBack = onCancel) { padding ->
+    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Vincular por Bluetooth", onBack = onCancel) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
             when (val state = pairingState) {
                 is BlePairingUiState.Idle -> {
                     if (!hasPermission) {
-                        Text("Bluetooth permission is required to scan for cameras.")
+                        Text("Se necesita permiso de Bluetooth para buscar cámaras.")
                     } else {
-                        Text("Scanning for cameras in pairing mode…", style = MaterialTheme.typography.titleMedium)
+                        Text("Buscando cámaras en modo de vinculación…", style = MaterialTheme.typography.titleMedium)
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             beacons.forEach { beacon ->
                                 BeaconRow(beacon, selected = beacon.address == selectedAddress, onClick = { selectedAddress = beacon.address })
@@ -93,22 +93,22 @@ fun BlePairingScreen(
                             if (beacons.isEmpty()) {
                                 val err = scanError
                                 if (err != null) {
-                                    Text("Scan error: $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    Text("Error de búsqueda: $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                                 } else {
-                                    Text("No cameras found yet -- make sure it's powered on and in pairing mode.", style = MaterialTheme.typography.bodySmall)
+                                    Text("Todavía no se encontraron cámaras. Comprueba que estén encendidas y en modo de vinculación.", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
                         OutlinedTextField(
                             value = ssid,
                             onValueChange = { ssid = it },
-                            label = { Text("WiFi network name (SSID)") },
+                            label = { Text("Nombre de la red wifi (SSID)") },
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                         )
                         RevealablePasswordField(
                             value = password,
                             onValueChange = { password = it },
-                            label = "WiFi password",
+                            label = "Contraseña del wifi",
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         )
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
@@ -116,20 +116,20 @@ fun BlePairingScreen(
                                 onClick = { selectedAddress?.let { viewModel.pair(it, ssid, password) } },
                                 enabled = selectedAddress != null && ssid.isNotBlank(),
                                 modifier = Modifier.padding(end = 8.dp),
-                            ) { Text("Pair") }
-                            Button(onClick = onCancel) { Text("Cancel") }
+                            ) { Text("Vincular") }
+                            Button(onClick = onCancel) { Text("Cancelar") }
                         }
                     }
                 }
                 is BlePairingUiState.Pairing -> {
                     Row(Modifier.fillMaxWidth().padding(top = 32.dp)) {
                         CircularProgressIndicator(Modifier.padding(end = 12.dp))
-                        Text("Pairing -- sending WiFi credentials over Bluetooth…")
+                        Text("Vinculando: enviando los datos del wifi por Bluetooth…")
                     }
                 }
                 is BlePairingUiState.Success -> {
-                    Text("✓ Paired", style = MaterialTheme.typography.titleMedium)
-                    Text("Camera joined the network at ${state.camera.host}", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text("✓ Vinculada", style = MaterialTheme.typography.titleMedium)
+                    Text("Cámara conectada a la red: ${state.camera.host}", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
 
                     // Highlight the provisioned credentials prominently so they're not lost.
                     // These come from the camera's ACK and will be saved when the user continues.
@@ -143,20 +143,21 @@ fun BlePairingScreen(
                             // there's no clean single "value" to put on a clipboard button here.
                             SelectionContainer {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text("Your login credentials (created during provisioning):", style = MaterialTheme.typography.labelMedium)
+                                    Text("Datos de acceso creados al vincular:", style = MaterialTheme.typography.labelMedium)
                                     Text(
-                                        "Username: ${state.camera.xkfuUsername}",
+                                        "Usuario: ${state.camera.xkfuUsername}",
                                         modifier = Modifier.padding(top = 12.dp),
                                         style = MaterialTheme.typography.titleMedium,
                                     )
-                                    Text(
-                                        "Password: ${state.camera.xkfuPassword}",
-                                        modifier = Modifier.padding(top = 8.dp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontFamily = FontFamily.Monospace,
+                                    RevealablePasswordField(
+                                        value = state.camera.xkfuPassword,
+                                        onValueChange = {},
+                                        label = "Contraseña de la cámara",
+                                        readOnly = true,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                     )
                                     Text(
-                                        "⚠ Save these credentials! You'll need them to access the camera.",
+                                        "Guarda estos datos; los necesitarás para acceder a la cámara.",
                                         modifier = Modifier.padding(top = 12.dp),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -175,17 +176,18 @@ fun BlePairingScreen(
                         ) {
                             SelectionContainer {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text("Your login credentials (from provisioning ACK):", style = MaterialTheme.typography.labelMedium)
+                                    Text("Datos de acceso recibidos de la cámara:", style = MaterialTheme.typography.labelMedium)
                                     Text(
-                                        "Username: ${state.camera.username}",
+                                        "Usuario: ${state.camera.username}",
                                         modifier = Modifier.padding(top = 12.dp),
                                         style = MaterialTheme.typography.titleMedium,
                                     )
-                                    Text(
-                                        "Password: ${state.camera.password.ifBlank { "(no password)" }}",
-                                        modifier = Modifier.padding(top = 8.dp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontFamily = FontFamily.Monospace,
+                                    RevealablePasswordField(
+                                        value = state.camera.password,
+                                        onValueChange = {},
+                                        label = "Contraseña de la cámara",
+                                        readOnly = true,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                     )
                                     state.camera.mac?.let {
                                         Text("MAC: $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
@@ -196,16 +198,16 @@ fun BlePairingScreen(
                     }
 
                     Button(onClick = { onPaired(state.camera) }, modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
-                        Text("Continue to camera settings")
+                        Text("Continuar a los ajustes de cámara")
                     }
                 }
                 is BlePairingUiState.Failed -> {
                     if (state.errorCode == CameraBlePairingClient.ERROR_PROVISIONED_NO_ACK) {
                         // Not a real failure: the credentials were sent and the camera is
                         // joining WiFi; it just didn't report back over Bluetooth.
-                        Text("✓ Credentials sent to camera", style = MaterialTheme.typography.titleMedium)
+                        Text("✓ Datos enviados a la cámara", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "The camera is joining your WiFi network. Bluetooth dropped before it could report back, but the provisioning was successful.",
+                            "La cámara está conectándose al wifi. Se perdió Bluetooth antes de recibir su dirección; comprueba la conexión en la red.",
                             modifier = Modifier.padding(top = 8.dp),
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -215,14 +217,14 @@ fun BlePairingScreen(
                         ) {
                             SelectionContainer {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text("⚠ Unable to retrieve assigned credentials", style = MaterialTheme.typography.labelMedium)
+                                    Text("No se pudieron recuperar los datos de acceso asignados", style = MaterialTheme.typography.labelMedium)
                                     Text(
-                                        "Use the factory login to add the camera by IP address. Once added, you can change the password.",
+                                        "Añade la cámara por su dirección IP con sus datos de acceso. Después podrás cambiar la contraseña.",
                                         modifier = Modifier.padding(top = 8.dp),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                     Text(
-                                        "Factory login: admin / (no password)",
+                                        "Acceso de fábrica usado por este método: admin / sin contraseña (según modelo)",
                                         modifier = Modifier.padding(top = 12.dp),
                                         style = MaterialTheme.typography.titleSmall,
                                     )
@@ -231,8 +233,8 @@ fun BlePairingScreen(
                         }
                     } else {
                         val errorMessage = when (state.errorCode) {
-                            CameraBlePairingClient.ERROR_BLUETOOTH_DISABLED -> "Bluetooth is disabled. Please enable Bluetooth and try again."
-                            else -> "Pairing failed (code ${state.errorCode}). Make sure the camera is in pairing mode and try again."
+                            CameraBlePairingClient.ERROR_BLUETOOTH_DISABLED -> "Bluetooth está desactivado. Actívalo y vuelve a intentar."
+                            else -> "Falló la vinculación (código ${state.errorCode}). Comprueba el modo de vinculación y reintenta."
                         }
                         Text(errorMessage, style = MaterialTheme.typography.titleMedium)
                     }
@@ -240,8 +242,8 @@ fun BlePairingScreen(
                         Text(it, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                        Button(onClick = { viewModel.reset(); viewModel.startScan() }, modifier = Modifier.padding(end = 8.dp)) { Text("Retry") }
-                        Button(onClick = onCancel) { Text("Cancel") }
+                        Button(onClick = { viewModel.reset(); viewModel.startScan() }, modifier = Modifier.padding(end = 8.dp)) { Text("Reintentar") }
+                        Button(onClick = onCancel) { Text("Cancelar") }
                     }
                 }
             }

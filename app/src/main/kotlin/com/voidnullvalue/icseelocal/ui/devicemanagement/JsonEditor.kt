@@ -89,20 +89,35 @@ private fun PrimEditor(
     pathPrefix: String,
 ) {
     var text by node.text
-    val doc = ConfigFieldDocs.forKey(name)
+    val key = node.fieldKey.ifBlank { name }
+    val doc = ConfigFieldDocs.forKey(key)
     val constraints = metadata?.fields?.get(pathPrefix)
-    val labelText = doc?.label ?: ConfigFieldDocs.humanize(name)
+    val labelText = if (key == "TimeSection") {
+        val indices = Regex("\\[([0-9]+)\\]").findAll(pathPrefix).map { it.groupValues[1].toInt() }.toList()
+        val day = indices.dropLast(1).lastOrNull() ?: 0
+        val names = listOf("Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado")
+        "${names.getOrElse(day) { "Día ${day + 1}" }} · período ${(indices.lastOrNull() ?: 0) + 1}"
+    } else doc?.label ?: ConfigFieldDocs.humanize(name)
     val desc = doc?.description
     val values = doc?.values ?: emptyMap()
-    val isOnOff = values.values.toSet() == setOf("Off", "On")
+    val isOnOff = values.values.toSet() == setOf("Desactivado", "Activado")
 
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)) {
         when {
+            key == "TimeSection" && node.initial.substringBefore(' ') in setOf("0", "1") && SettingValueCodec.validTimeSection(node.initial) ->
+                DetectionTimeField(labelText, node)
+
+            key in SettingValueCodec.channelMasks && SettingValueCodec.number(text) != null ->
+                MaskField(labelText, desc, node)
+
+            SettingValueCodec.isIp(key) || (SettingValueCodec.isHex(node.initial) && values.isEmpty()) ->
+                ConvertedField(labelText, desc, key, node)
+
             node.kind == EditableJson.Prim.Kind.BOOLEAN ->
                 SwitchField(labelText, desc, (text.toBooleanStrictOrNull() ?: false)) { text = it.toString() }
 
             isOnOff ->
-                SwitchField(labelText, desc, values[text] == "On") { on ->
+                SwitchField(labelText, desc, values[text] == "Activado") { on ->
                     text = pickOnOffKey(values, on, text.startsWith("0x"))
                 }
 
@@ -117,6 +132,8 @@ private fun PrimEditor(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
+                    readOnly = key in setOf("MAC", "DvrMac"),
+                    isError = node.hasInvalidInput(),
                     label = { Text(labelText, fontSize = 12.sp) },
                     supportingText = if (decoded != null) ({ Text("= $decoded", fontSize = 11.sp) }) else null,
                     singleLine = true,
@@ -199,7 +216,69 @@ private fun Description(text: String) {
 
 /** Picks the raw on/off key matching the current value's format (hex vs decimal). */
 private fun pickOnOffKey(values: Map<String, String>, on: Boolean, preferHex: Boolean): String {
-    val target = if (on) "On" else "Off"
+    val target = if (on) "Activado" else "Desactivado"
     val candidates = values.filterValues { it == target }.keys
     return candidates.firstOrNull { it.startsWith("0x") == preferHex } ?: candidates.firstOrNull() ?: (if (on) "1" else "0")
+}
+
+@Composable
+private fun ConvertedField(label: String, desc: String?, key: String, node: EditableJson.Prim) {
+    var display by remember(node) { mutableStateOf(SettingValueCodec.display(key, node.text.value)) }
+    OutlinedTextField(
+        value = display,
+        onValueChange = { value ->
+            display = value
+            val encoded = SettingValueCodec.encode(key, value, node.initial)
+            node.inputError.value = if (encoded == null) {
+                if (SettingValueCodec.isIp(key)) "Introduce cuatro números entre 0 y 255 separados por puntos." else "Introduce un entero entre 0 y 4294967295."
+            } else null
+            if (encoded != null) node.text.value = encoded
+        },
+        label = { Text(label) },
+        isError = node.inputError.value != null,
+        supportingText = { Text(node.inputError.value ?: desc.orEmpty()) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = if (SettingValueCodec.isIp(key)) KeyboardType.Text else KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun MaskField(label: String, desc: String?, node: EditableJson.Prim) {
+    var expanded by remember { mutableStateOf(false) }
+    val mask = SettingValueCodec.number(node.text.value) ?: 0L
+    val chosen = (0..31).filter { mask and (1L shl it) != 0L }.joinToString { (it + 1).toString() }
+    androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) { Text("$label: ${chosen.ifEmpty { "ninguno" }}") }
+    desc?.let { Description(it) }
+    if (expanded) {
+        Description("Los números representan posiciones del mapa del equipo; solo se aplican a canales o salidas existentes.")
+        (0..31).forEach { bit ->
+            SwitchField("${if (node.fieldKey == "AlarmOutMask") "Salida" else "Canal"} ${bit + 1}", null, mask and (1L shl bit) != 0L) { enabled ->
+                val next = if (enabled) mask or (1L shl bit) else mask and (1L shl bit).inv()
+                node.text.value = SettingValueCodec.encode(node.fieldKey, next.toString(), node.initial) ?: node.text.value
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetectionTimeField(label: String, node: EditableJson.Prim) {
+    var value by remember(node) { mutableStateOf(node.text.value) }
+    val parts = value.split(' ', limit = 2)
+    val times = parts.getOrElse(1) { "00:00:00-24:00:00" }.split('-', limit = 2)
+    var start by remember(node) { mutableStateOf(times[0]) }
+    var end by remember(node) { mutableStateOf(times.getOrElse(1) { "24:00:00" }) }
+    var enabled by remember(node) { mutableStateOf(parts[0] != "0") }
+    fun update() {
+        value = "${if (enabled) 1 else 0} $start-$end"
+        val valid = SettingValueCodec.validTimeSection(value)
+        node.inputError.value = if (valid) null else "Usa HH:MM:SS; el final debe ser posterior al inicio."
+        if (valid) node.text.value = value
+    }
+    SwitchField(label, "Horario de detección", enabled) { enabled = it; update() }
+    Row(Modifier.fillMaxWidth()) {
+        OutlinedTextField(value = start, onValueChange = { start = it; update() }, label = { Text("Inicio") }, modifier = Modifier.weight(1f), singleLine = true, isError = node.inputError.value != null)
+        OutlinedTextField(value = end, onValueChange = { end = it; update() }, label = { Text("Fin") }, modifier = Modifier.weight(1f), singleLine = true, isError = node.inputError.value != null)
+    }
+    node.inputError.value?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }

@@ -38,29 +38,29 @@ object RecordedVideoStore {
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri: Uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-            ?: return SavedVideo.Failure("MediaStore insert failed")
+            ?: return SavedVideo.Failure("No se pudo crear el archivo en la galería")
         return try {
             resolver.openOutputStream(uri)?.use { out -> tempMp4.inputStream().use { it.copyTo(out) } }
-                ?: return SavedVideo.Failure("could not open output stream")
+                ?: return SavedVideo.Failure("No se pudo abrir el archivo de destino")
             values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             SavedVideo.Success(uri.toString(), "Movies/$SUBDIR/$displayName")
         } catch (e: Exception) {
             runCatching { resolver.delete(uri, null, null) }
-            SavedVideo.Failure("save failed: ${e.message}")
+            SavedVideo.Failure("No se pudo guardar: ${e.message}")
         }
     }
 
     private fun saveLegacy(tempMp4: File, displayName: String): SavedVideo {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), SUBDIR)
-        if (!dir.exists() && !dir.mkdirs()) return SavedVideo.Failure("could not create $dir")
+        if (!dir.exists() && !dir.mkdirs()) return SavedVideo.Failure("No se pudo crear la carpeta $dir")
         val out = File(dir, displayName)
         return try {
             tempMp4.inputStream().use { input -> out.outputStream().use { input.copyTo(it) } }
             SavedVideo.Success(out.absolutePath, out.absolutePath)
         } catch (e: Exception) {
-            SavedVideo.Failure("save failed: ${e.message}")
+            SavedVideo.Failure("No se pudo guardar: ${e.message}")
         }
     }
 }

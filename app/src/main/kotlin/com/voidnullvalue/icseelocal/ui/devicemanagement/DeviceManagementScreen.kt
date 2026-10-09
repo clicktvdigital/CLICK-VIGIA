@@ -34,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -84,13 +85,13 @@ fun DeviceManagementScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showUsernameDialog by remember { mutableStateOf(false) }
 
-    AppScaffold(title = "Device management", onBack = onBack) { padding ->
+    AppScaffold(title = "Administrar cámara", onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val (label, dot) = when (state.connectionState) {
-                    is ConnectionState.Authenticated -> "Connected" to StatusColors.ok
-                    is ConnectionState.Failed -> "Connection failed" to StatusColors.bad
-                    else -> "Connecting…" to StatusColors.warn
+                    is ConnectionState.Authenticated -> "Conectada" to StatusColors.ok
+                    is ConnectionState.Failed -> "Falló la conexión" to StatusColors.bad
+                    else -> "Conectando…" to StatusColors.warn
                 }
                 StatusPill(label, dot)
                 Spacer(Modifier.weight(1f))
@@ -105,9 +106,9 @@ fun DeviceManagementScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Invert PTZ controls", style = MaterialTheme.typography.bodyLarge)
+                        Text("Invertir controles de movimiento", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Reverse pan and tilt directions",
+                            "Invierte las direcciones de giro e inclinación",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -123,35 +124,51 @@ fun DeviceManagementScreen(
                 }
             }
 
-            SectionCard(title = "Device info", icon = Icons.Default.Info) {
+            SectionCard(title = "Información de la cámara", icon = Icons.Default.Info) {
                 val info = state.systemInfo
                 if (info == null) {
-                    Text("Not loaded yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Todavía sin cargar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     SelectionContainer {
                         Column {
-                            InfoRow("Model", info.deviceModel)
+                            InfoRow("Modelo", info.deviceModel)
                             InfoRow("Hardware", "${info.hardware} (rev ${info.hardwareVersion})")
                             InfoRow("Firmware", info.softwareVersion)
-                            InfoRow("Build", info.buildTime)
-                            InfoRow("Serial", info.serialNo)
+                            InfoRow("Fecha de compilación", info.buildTime)
+                            InfoRow("Número de serie", info.serialNo)
                             InfoRow("PID", info.pid)
-                            InfoRow("Uptime", formatUptime(info.deviceRunTimeSeconds))
+                            InfoRow("Tiempo encendida", formatUptime(info.deviceRunTimeSeconds))
                         }
                     }
                 }
             }
 
-            SectionCard(title = "Device time", icon = Icons.Default.AccessTime) {
-                Text(state.deviceTime ?: "Not queried yet", style = MaterialTheme.typography.bodyLarge)
+            SectionCard(title = "Hora de la cámara", icon = Icons.Default.AccessTime) {
+                Text(state.deviceTime ?: "Todavía sin consultar", style = MaterialTheme.typography.bodyLarge)
+                state.clockSyncStatus?.let { syncStatus ->
+                    Text(syncStatus, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(12.dp))
-                GradientButton("Query time", onClick = { viewModel.refreshTime() })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GradientButton(
+                        "Consultar",
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.busy,
+                        onClick = { viewModel.refreshTime() },
+                    )
+                    OutlinedButton(
+                        onClick = { viewModel.setCameraClock() },
+                        enabled = !state.busy,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text("Sincronizar") }
+                }
             }
 
-            SectionCard(title = "SD card", icon = Icons.Default.SdStorage) {
+            SectionCard(title = "Tarjeta SD", icon = Icons.Default.SdStorage) {
                 val summary = state.storageInfo?.let { storageSummary(it.toString()) }
                 if (summary == null) {
-                    Text("No card detected, or not loaded yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Tarjeta no detectada o todavía sin consultar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text(summary.first, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(8.dp))
@@ -160,68 +177,80 @@ fun DeviceManagementScreen(
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     )
+                    Spacer(Modifier.height(8.dp))
+                    storageDetails(state.storageInfo.toString()).forEach { (label, value) ->
+                        InfoRow(label, value)
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
-                NavTile(icon = Icons.Default.Videocam, title = "Recordings", subtitle = "Browse & download clips", onClick = onOpenRecordings)
+                NavTile(icon = Icons.Default.Videocam, title = "Grabaciones", subtitle = "Ver y descargar grabaciones", onClick = onOpenRecordings)
                 Spacer(Modifier.height(8.dp))
-                DangerButton("Format card", enabled = state.storageInfo != null) { viewModel.requestFormat() }
+                DangerButton("Formatear tarjeta", enabled = state.storageInfo != null) { viewModel.requestFormat() }
             }
 
-            SectionCard(title = "Settings", icon = Icons.Default.Tune) {
+            SectionCard(title = "Ajustes", icon = Icons.Default.Tune) {
                 val imageAvailable = state.configValues.containsKey("Camera.Param") || state.configValues.containsKey("Camera.ParamEx")
                 NavTile(
                     icon = Icons.Default.Tune,
-                    title = "Image settings",
-                    subtitle = if (imageAvailable) "Exposure, day/night, white balance…" else "Not available on this camera",
+                    title = "Ajustes de imagen",
+                    subtitle = if (imageAvailable) "Exposición, día y noche, balance de blancos…" else "No disponible en esta cámara",
                     enabled = imageAvailable,
                     onClick = onOpenImageSettings,
                 )
             }
 
-            SectionCard(title = "Advanced settings", icon = Icons.Default.Tune) {
+            SectionCard(title = "Ajustes avanzados", icon = Icons.Default.Tune) {
                 AdvancedConfig.entries.forEach { cfg ->
-                    val available = state.configValues.containsKey(cfg.configName)
+                    val loaded = state.configValues.containsKey(cfg.configName)
+                    // MotionDetect is known to be supported by this camera, but an
+                    // occasional DVRIP read can time out while the device is busy. Keep
+                    // the tile usable so ConfigEditorScreen can retry that config alone.
+                    val retryableMotion = cfg == AdvancedConfig.MOTION_DETECT
+                    val available = loaded || retryableMotion
                     NavTile(
                         icon = Icons.Default.Tune,
                         title = cfg.label,
-                        subtitle = if (available) null else "Unsupported by this camera",
+                        subtitle = when {
+                            loaded -> null
+                            retryableMotion -> "Toca para consultar la cámara"
+                            else -> "No compatible con esta cámara"
+                        },
                         enabled = available,
                         onClick = { onOpenConfig(cfg.configName, cfg.label) },
                     )
                 }
             }
 
-            SectionCard(title = "Login", icon = Icons.Default.Lock) {
-                NavTile(icon = Icons.Default.Person, title = "Change username", onClick = { showUsernameDialog = true })
+            SectionCard(title = "Acceso", icon = Icons.Default.Lock) {
+                NavTile(icon = Icons.Default.Person, title = "Cambiar usuario", onClick = { showUsernameDialog = true })
                 Spacer(Modifier.height(8.dp))
-                NavTile(icon = Icons.Default.Password, title = "Change password", onClick = { showPasswordDialog = true })
+                NavTile(icon = Icons.Default.Password, title = "Cambiar contraseña", onClick = { showPasswordDialog = true })
             }
 
-            SectionCard(title = "Accounts on this camera", icon = Icons.Default.ManageAccounts) {
+            SectionCard(title = "Cuentas de esta cámara", icon = Icons.Default.ManageAccounts) {
                 Text(
-                    "Shows the camera's own account list. The blank-password \"admin\" backdoor is " +
-                        "flagged \"factory test account\"; the real per-device admin is a random name.",
+                    "Cuentas informadas por la cámara. Los permisos y tipos de cuenta dependen del modelo y del firmware.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
                 GradientButton(
-                    text = if (state.accountsQuerying) "Reading…" else "Show accounts",
+                    text = if (state.accountsQuerying) "Leyendo…" else "Mostrar cuentas",
                     busy = state.accountsQuerying,
                     enabled = state.connectionState is ConnectionState.Authenticated && !state.accountsQuerying,
                     onClick = { viewModel.loadAccounts() },
                 )
                 state.accounts?.let { accounts ->
                     if (accounts.isEmpty()) {
-                        Text("No accounts returned.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                        Text("La cámara no devolvió cuentas.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     } else {
                         SelectionContainer { Column { accounts.forEach { AccountRow(it) } } }
                     }
                 }
             }
 
-            SectionCard(title = "Power", icon = Icons.Default.PowerSettingsNew) {
-                DangerButton("Reboot camera", icon = Icons.Default.RestartAlt) { viewModel.requestReboot() }
+            SectionCard(title = "Reinicio", icon = Icons.Default.PowerSettingsNew) {
+                DangerButton("Reiniciar cámara", icon = Icons.Default.RestartAlt) { viewModel.requestReboot() }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -286,7 +315,36 @@ private fun storageSummary(json: String): Pair<String, Float>? {
     if (totalMb <= 0) return null
     val usedMb = (totalMb - remainMb).coerceIn(0, totalMb)
     val gb = 1024.0
-    return "%.1f GB free of %.1f GB".format(remainMb / gb, totalMb / gb) to (usedMb.toFloat() / totalMb.toFloat())
+    return "%.1f GB libres de %.1f GB".format(remainMb / gb, totalMb / gb) to (usedMb.toFloat() / totalMb.toFloat())
+}
+
+
+private fun storageDetails(json: String): List<Pair<String, String>> {
+    fun values(key: String): List<String> {
+        val quoted = Regex("\\\"$key\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").findAll(json).map { it.groupValues[1] }
+        val plain = Regex("\\\"$key\\\"\\s*:\\s*([^,}\\]]+)").findAll(json).map { it.groupValues[1].trim().trim('\"') }
+        return (quoted + plain).filter { it.isNotBlank() }.distinct().toList()
+    }
+    fun first(vararg keys: String): String? = keys.asSequence().flatMap { values(it).asSequence() }.firstOrNull()
+    val rows = mutableListOf<Pair<String, String>>()
+    val totalMb = first("TotalSpace")?.toDoubleOrNull()
+    val remainMb = first("RemainSpace")?.toDoubleOrNull()
+    if (totalMb != null && remainMb != null && totalMb > 0.0) {
+        val usedMb = (totalMb - remainMb).coerceAtLeast(0.0)
+        rows += "Usado" to "%.1f GB (%.0f%%)".format(usedMb / 1024.0, (usedMb / totalMb) * 100.0)
+    }
+    val status = first("Status", "State", "StorageStatus")
+    val type = first("Type", "StorageType")
+    val partitions = first("PartitionNum", "PartNumber", "PartitionCount")
+    val serial = first("LogicSerialNo", "SerialNo")
+    val oldest = first("OldStartTime", "OldEndTime")?.takeUnless { it.startsWith("0000-") }
+    val newest = first("NewEndTime", "NewStartTime")?.takeUnless { it.startsWith("0000-") }
+    status?.let { rows += "Estado" to it }
+    type?.let { rows += "Tipo" to it }
+    partitions?.let { rows += "Particiones" to it }
+    serial?.let { rows += "ID lógico" to it }
+    if (oldest != null || newest != null) rows += "Rango de grabación" to "${oldest ?: "?"} → ${newest ?: "?"}"
+    return rows.take(6)
 }
 
 @Composable
@@ -302,23 +360,23 @@ private fun AccountRow(account: DeviceAccount) {
     val isFactoryTest = account.memo.contains("factory test", ignoreCase = true)
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Row {
-            Text(account.name.ifBlank { "(unnamed)" }, style = MaterialTheme.typography.titleSmall)
+            Text(account.name.ifBlank { "(sin nombre)" }, style = MaterialTheme.typography.titleSmall)
             if (isFactoryTest) {
                 Text(
-                    "  ⚠ factory test",
+                    "  ⚠ cuenta de prueba",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         }
         if (account.memo.isNotBlank()) {
-            Text("memo: ${account.memo}", style = MaterialTheme.typography.bodySmall)
+            Text("Descripción: ${account.memo}", style = MaterialTheme.typography.bodySmall)
         }
         Text(
-            "group: ${account.group.ifBlank { "-" }}   " +
-                "password: ${if (account.hasPassword || account.hasPasswordV2) "set" else "blank"}" +
-                (if (account.reserved) "   reserved" else "") +
-                (if (account.sharable) "   sharable" else ""),
+            "Grupo: ${account.group.ifBlank { "-" }}   " +
+                "Contraseña: ${if (account.hasPassword || account.hasPasswordV2) "configurada" else "vacía"}" +
+                (if (account.reserved) "   reservada" else "") +
+                (if (account.sharable) "   compartible" else ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -337,15 +395,15 @@ private fun RebootConfirmDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Card {
             Column(Modifier.padding(16.dp)) {
-                Text("Reboot camera?", style = MaterialTheme.typography.titleMedium)
+                Text("¿Reiniciar la cámara?", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "The camera will disconnect and be unreachable for about a minute while it restarts.",
+                    "La cámara se desconectará temporalmente mientras se reinicia.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
                 Row {
-                    Button(onClick = onConfirm, modifier = Modifier.padding(end = 8.dp)) { Text("Reboot") }
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(onClick = onConfirm, modifier = Modifier.padding(end = 8.dp)) { Text("Reiniciar") }
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
             }
         }
@@ -357,15 +415,15 @@ private fun FormatConfirmDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Card {
             Column(Modifier.padding(16.dp)) {
-                Text("Format SD card?", style = MaterialTheme.typography.titleMedium)
+                Text("¿Formatear la tarjeta SD?", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "This permanently erases ALL recordings on the card. This cannot be undone.",
+                    "Se borrarán permanentemente TODAS las grabaciones de la tarjeta. No se puede deshacer.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
                 Row {
-                    Button(onClick = onConfirm, modifier = Modifier.padding(end = 8.dp)) { Text("Erase everything") }
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(onClick = onConfirm, modifier = Modifier.padding(end = 8.dp)) { Text("Borrar todo") }
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
             }
         }
@@ -380,30 +438,30 @@ private fun ChangePasswordDialog(busy: Boolean, onConfirm: (String) -> Unit, onD
     Dialog(onDismissRequest = onDismiss) {
         Card {
             Column(Modifier.padding(16.dp)) {
-                Text("Change device login password", style = MaterialTheme.typography.titleMedium)
+                Text("Cambiar la contraseña de la cámara", style = MaterialTheme.typography.titleMedium)
                 RevealablePasswordField(
                     value = newPassword,
                     onValueChange = { newPassword = it },
-                    label = "New password",
+                    label = "Nueva contraseña",
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
                 RevealablePasswordField(
                     value = confirmPassword,
                     onValueChange = { confirmPassword = it },
-                    label = "Confirm new password",
+                    label = "Confirmar contraseña",
                     isError = mismatch,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 if (mismatch) {
-                    Text("Passwords don't match", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text("Las contraseñas no coinciden", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(Modifier.padding(top = 16.dp)) {
                     Button(
                         onClick = { onConfirm(newPassword) },
                         enabled = !busy && newPassword.isNotBlank() && !mismatch,
                         modifier = Modifier.padding(end = 8.dp),
-                    ) { Text(if (busy) "Saving…" else "Save") }
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    ) { Text(if (busy) "Guardando…" else "Guardar") }
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
             }
         }
@@ -416,16 +474,16 @@ private fun ChangeUsernameDialog(busy: Boolean, onConfirm: (String) -> Unit, onD
     Dialog(onDismissRequest = onDismiss) {
         Card {
             Column(Modifier.padding(16.dp)) {
-                Text("Change device login username", style = MaterialTheme.typography.titleMedium)
+                Text("Cambiar el usuario de la cámara", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "The camera will be reconnected under the new username. The password is unchanged.",
+                    "La aplicación volverá a conectarse con el nuevo usuario y la misma contraseña.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 OutlinedTextField(
                     value = newUsername,
                     onValueChange = { newUsername = it },
-                    label = { Text("New username") },
+                    label = { Text("Nuevo usuario") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
@@ -434,8 +492,8 @@ private fun ChangeUsernameDialog(busy: Boolean, onConfirm: (String) -> Unit, onD
                         onClick = { onConfirm(newUsername) },
                         enabled = !busy && newUsername.isNotBlank(),
                         modifier = Modifier.padding(end = 8.dp),
-                    ) { Text(if (busy) "Saving…" else "Save") }
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    ) { Text(if (busy) "Guardando…" else "Guardar") }
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
             }
         }

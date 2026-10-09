@@ -68,7 +68,7 @@ fun CameraSettingsScreen(
     val state by viewModel.state.collectAsState()
 
     com.voidnullvalue.icseelocal.ui.components.AppScaffold(
-        title = if (state.isExisting) "Camera settings" else "Add camera",
+        title = if (state.isExisting) "Ajustes de cámara" else "Añadir cámara",
         onBack = onDone,
     ) { padding ->
         Column(
@@ -77,31 +77,31 @@ fun CameraSettingsScreen(
             OutlinedTextField(
                 value = state.displayName,
                 onValueChange = { v -> viewModel.update { it.copy(displayName = v) } },
-                label = { Text("Name") },
+                label = { Text("Nombre") },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             OutlinedTextField(
                 value = state.host,
                 onValueChange = { v -> viewModel.update { it.copy(host = v) } },
-                label = { Text("Host / IP address") },
+                label = { Text("Dirección IP o nombre del equipo") },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             OutlinedTextField(
                 value = state.dvripPort,
                 onValueChange = { v -> viewModel.update { it.copy(dvripPort = v.filter { c -> c.isDigit() }) } },
-                label = { Text("DVRIP port") },
+                label = { Text("Puerto DVRIP") },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             OutlinedTextField(
                 value = state.channel,
                 onValueChange = { v -> viewModel.update { it.copy(channel = v.filter { c -> c.isDigit() }) } },
-                label = { Text("Channel") },
+                label = { Text("Canal") },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             OutlinedTextField(
                 value = state.username,
                 onValueChange = { v -> viewModel.update { it.copy(username = v) } },
-                label = { Text("Username") },
+                label = { Text("Usuario") },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Text,
                     capitalization = KeyboardCapitalization.None,
@@ -113,7 +113,7 @@ fun CameraSettingsScreen(
             OutlinedTextField(
                 value = state.password,
                 onValueChange = { v -> viewModel.update { it.copy(password = v) } },
-                label = { Text("Password") },
+                label = { Text("Contraseña") },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
@@ -123,14 +123,14 @@ fun CameraSettingsScreen(
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
                             imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            contentDescription = if (passwordVisible) "Ocultar contraseña" else "Mostrar contraseña",
                         )
                     }
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                Text("RTSP fallback (admin/blank first)", modifier = Modifier.padding(top = 12.dp, end = 8.dp))
+                Text("Acceso RTSP alternativo (prueba admin sin contraseña primero)", modifier = Modifier.padding(top = 12.dp, end = 8.dp))
                 Switch(
                     checked = state.rtspFallbackEnabled,
                     onCheckedChange = { v -> viewModel.update { it.copy(rtspFallbackEnabled = v) } },
@@ -138,7 +138,7 @@ fun CameraSettingsScreen(
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 Text(
-                    "Use sub stream (lower res — needed on some phones)",
+                    "Usar video secundario (menor resolución y consumo)",
                     modifier = Modifier.weight(1f).padding(top = 12.dp, end = 8.dp),
                 )
                 Switch(
@@ -154,7 +154,7 @@ fun CameraSettingsScreen(
                 OutlinedTextField(
                     value = state.rtspPort,
                     onValueChange = { v -> viewModel.update { it.copy(rtspPort = v.filter { c -> c.isDigit() }) } },
-                    label = { Text("RTSP port") },
+                    label = { Text("Puerto RTSP") },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
@@ -179,7 +179,7 @@ fun CameraSettingsScreen(
                 LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
 
                 Text(
-                    "RTSP stream URL",
+                    "Dirección del video RTSP",
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     style = MaterialTheme.typography.titleSmall,
                 )
@@ -191,20 +191,20 @@ fun CameraSettingsScreen(
                     )
                 }
                 Text(
-                    "Password is hidden on screen; Copy URL includes credentials for VLC.",
+                    "La contraseña está oculta aquí. Copiar la dirección incluye los datos de acceso para VLC.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
                     Button(onClick = { clipboard.setText(AnnotatedString(rtspUrl)); copied = true }) {
-                        Text(if (copied) "Copied!" else "Copy URL")
+                        Text(if (copied) "¡Copiado!" else "Copiar dirección")
                     }
                 }
             }
 
             Text(
-                "Default credentials: admin / admin",
+                "Usa el usuario y la contraseña configurados en tu cámara.",
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 4.dp),
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,7 +213,7 @@ fun CameraSettingsScreen(
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Button(onClick = viewModel::testConnection, enabled = !state.testing && state.host.isNotBlank()) {
                     if (state.testing) CircularProgressIndicator(Modifier.padding(end = 8.dp))
-                    Text(if (state.testing) "Testing..." else "Test connection")
+                    Text(if (state.testing) "Probando…" else "Probar conexión")
                 }
             }
             state.testResult?.let {
@@ -225,10 +225,10 @@ fun CameraSettingsScreen(
             Divider(modifier = Modifier.padding(vertical = 16.dp))
 
             // Retrieve real provisioned credentials
-            Text("Retrieve Real Credentials", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+            Text("Recuperar cuenta asignada", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
             Text(
-                "After provisioning, the factory admin account (admin/no-password) works temporarily. " +
-                    "Use this to retrieve the real account credentials.",
+                "Algunos modelos permiten consultar la cuenta asignada después de la vinculación. " +
+                    "La disponibilidad depende del modelo y del firmware.",
                 modifier = Modifier.padding(bottom = 8.dp, top = 4.dp),
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
@@ -240,7 +240,7 @@ fun CameraSettingsScreen(
                     enabled = !state.retrievingCreds && state.host.isNotBlank() && state.username.isNotBlank()
                 ) {
                     if (state.retrievingCreds) CircularProgressIndicator(Modifier.padding(end = 8.dp))
-                    Text(if (state.retrievingCreds) "Retrieving..." else "Retrieve Credentials")
+                    Text(if (state.retrievingCreds) "Recuperando…" else "Recuperar datos de acceso")
                 }
             }
 
@@ -252,18 +252,18 @@ fun CameraSettingsScreen(
                     ),
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Real Account Credentials Found:", style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                        Text("Datos de acceso encontrados:", style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
                         SelectionContainer {
                             Column {
                                 Text(
-                                    "Username: $username",
+                                    "Usuario: $username",
                                     modifier = Modifier.padding(top = 8.dp),
                                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 )
                                 state.retrievedPassword?.let { password ->
                                     Text(
-                                        "Password: $password",
+                                        "Contraseña: $password",
                                         modifier = Modifier.padding(top = 6.dp),
                                         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -275,7 +275,7 @@ fun CameraSettingsScreen(
                             onClick = { viewModel.update { it.copy(username = username, password = state.retrievedPassword ?: "") } },
                             modifier = Modifier.padding(top = 8.dp)
                         ) {
-                            Text("Use These Credentials")
+                            Text("Usar estos datos")
                         }
                     }
                 }
@@ -300,7 +300,7 @@ fun CameraSettingsScreen(
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                 com.voidnullvalue.icseelocal.ui.components.GradientButton(
-                    text = if (state.saving) "Saving…" else "Save",
+                    text = if (state.saving) "Guardando…" else "Guardar",
                     busy = state.saving,
                     enabled = !state.saving,
                     modifier = Modifier.weight(1f),
@@ -315,7 +315,7 @@ fun CameraSettingsScreen(
                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         ),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    ) { Text("Delete") }
+                    ) { Text("Eliminar") }
                 }
             }
         }

@@ -95,7 +95,7 @@ fun CameraListScreen(
         title = "iCSee Local Control",
         actions = {
             IconButton(onClick = onOpenGrid, enabled = saved.isNotEmpty()) {
-                Icon(Icons.Default.GridView, contentDescription = "Multi-view grid")
+                Icon(Icons.Default.GridView, contentDescription = "Cuadrícula de cámaras")
             }
         },
         floatingActionButton = {
@@ -104,7 +104,7 @@ fun CameraListScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add camera manually")
+                Icon(Icons.Default.Add, contentDescription = "Añadir cámara manualmente")
             }
         },
     ) { padding ->
@@ -113,15 +113,15 @@ fun CameraListScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item {
-                SectionCard(title = "Find cameras", icon = Icons.Default.Search) {
+                SectionCard(title = "Buscar cámaras", icon = Icons.Default.Search) {
                     Text(
-                        "Discover cameras on your network, or pair a new one over Bluetooth.",
+                        "Busca cámaras en tu red o vincula una nueva por Bluetooth.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                         GradientButton(
-                            text = if (discovering) "Scanning…" else "Scan network",
+                            text = if (discovering) "Buscando…" else "Buscar en la red",
                             icon = Icons.Default.Search,
                             busy = discovering,
                             onClick = viewModel::refreshDiscovery,
@@ -138,20 +138,20 @@ fun CameraListScreen(
                         OutlinedTextField(
                             value = subnet,
                             onValueChange = { subnet = it },
-                            label = { Text("Scan subnet (VPN), e.g. 192.168.88") },
+                            label = { Text("Buscar subred (VPN), p. ej. 192.168.88") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        GradientButton(text = "Scan", enabled = !discovering && subnet.isNotBlank(), onClick = { viewModel.sweepSubnet(subnet) })
+                        GradientButton(text = "Buscar", enabled = !discovering && subnet.isNotBlank(), onClick = { viewModel.sweepSubnet(subnet) })
                     }
                 }
             }
 
             item {
                 Text(
-                    "Saved cameras",
+                    "Cámaras guardadas",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
@@ -160,7 +160,7 @@ fun CameraListScreen(
             if (saved.isEmpty()) {
                 item {
                     Text(
-                        "No saved cameras yet. Scan your network or tap + to add one.",
+                        "Todavía no hay cámaras guardadas. Busca en tu red o pulsa + para añadir una.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -180,7 +180,7 @@ fun CameraListScreen(
             if (discovered.isNotEmpty()) {
                 item {
                     Text(
-                        "Discovered on LAN",
+                        "Encontrada en la red local",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
@@ -220,7 +220,7 @@ private fun SavedCameraCard(
                     Text(camera.displayName, style = MaterialTheme.typography.titleMedium)
                     if (online) {
                         Text(
-                            "Online",
+                            "En línea",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = status.ok,
@@ -237,7 +237,7 @@ private fun SavedCameraCard(
                 }
             }
             IconButton(onClick = onSettings) {
-                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.Settings, contentDescription = "Ajustes", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -297,7 +297,7 @@ private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, onAdd: () -> Unit) {
                 Text(beacon.hostName.ifBlank { beacon.hostIp }, style = MaterialTheme.typography.titleSmall)
                 Text("${beacon.hostIp}:${beacon.tcpPort} · ${beacon.mac}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            GradientButton(text = "Add", onClick = onAdd)
+            GradientButton(text = "Añadir", onClick = onAdd)
         }
     }
 }

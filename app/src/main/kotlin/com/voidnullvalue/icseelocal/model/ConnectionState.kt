@@ -18,13 +18,13 @@ sealed class ConnectionState {
 
     val label: String
         get() = when (this) {
-            is Disconnected -> "Disconnected"
-            is Connecting -> "Connecting"
-            is NegotiatingCrypto -> "Negotiating crypto"
-            is Authenticating -> "Authenticating"
-            is Authenticated -> "Authenticated"
-            is Streaming -> "Streaming"
-            is Failed -> "Failed"
+            is Disconnected -> "Desconectada"
+            is Connecting -> "Conectando"
+            is NegotiatingCrypto -> "Negociando cifrado"
+            is Authenticating -> "Verificando acceso"
+            is Authenticated -> "Sesión iniciada"
+            is Streaming -> "Transmitiendo"
+            is Failed -> "Falló la conexión"
         }
 }
 
