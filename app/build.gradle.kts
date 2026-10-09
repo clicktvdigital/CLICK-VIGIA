@@ -21,7 +21,7 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.voidnullvalue.icseelocal"
+        applicationId = "com.clicktvdigital.vigia"
         minSdk = 26
         targetSdk = 36
         versionCode = 47

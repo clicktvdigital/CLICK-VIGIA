@@ -194,3 +194,17 @@ hardcoded credentials.
 For use with cameras you own or are authorized to control on your own network.
 DVRIP protocol details here were determined by observing traffic to/from a
 camera under the author's control.
+
+## Identidad Android CLICK VIGÍA
+
+- Nombre visible: **CLICK VIGÍA**.
+- Marca: **CLICK TV DIGITAL**.
+- Identificador Android: `com.clicktvdigital.vigia`.
+- Namespace Kotlin original conservado: `com.voidnullvalue.icseelocal`.
+- Icono Android: `app/src/main/res/drawable-nodpi/click_vigia_icono_oficial.png`.
+- Logotipo completo de GitHub: `docs/branding/CLICK_VIGIA.png`.
+- Repositorio propio: `clicktvdigital/CLICK-VIGIA`.
+- Rama de desarrollo: `clicktv-desarrollo`.
+- La aplicación original y CLICK VIGÍA se consideran instalaciones distintas en Android.
+- Pendiente: validar compilación, icono adaptativo y firma Release antes de distribuir APK.
+- Se conserva la atribución y licencia del proyecto original.

@@ -48,3 +48,17 @@ No hacer push al repositorio original.
 - No se modificaron el icono Android, applicationId, firma ni código funcional.
 - Pendiente: revisar diff, comprobar seguridad, commit y push exclusivamente a github-propio.
 - Mantener el repositorio original voidnullvalue/Icsee-android como upstream; nunca enviarle cambios.
+
+## Identidad Android confirmada
+
+- Nombre Android: CLICK VIGÍA.
+- applicationId: com.clicktvdigital.vigia.
+- Namespace Kotlin: com.voidnullvalue.icseelocal (sin cambios).
+- Versión actual: 1.1.15-es.1; versionCode 47.
+- Icono oficial: app/src/main/res/drawable-nodpi/click_vigia_icono_oficial.png.
+- Logo completo: docs/branding/CLICK_VIGIA.png.
+- Copia del icono: Download/CLICK_TV_DIGITAL_LOGOS/CLICK_TV_DIGITAL/LOGOS/CLICK_VIGIA/.
+- Respaldo Git previo y copias de configuración conservados en Download/CLICK_VIGIA_RESPALDOS/.
+- Firma Release actual: debug; pendiente definir firma propia y permanente.
+- No publicar APK ni crear Release antes de validar compilación, firma y recursos.
+- Commit y push pendientes, exclusivamente a github-propio.
