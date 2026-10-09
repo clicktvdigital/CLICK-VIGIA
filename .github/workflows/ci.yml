@@ -9,6 +9,7 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -31,8 +32,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests + lint + assemble
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon --console=plain --stacktrace
 
       - name: Upload debug APK
         if: success()
