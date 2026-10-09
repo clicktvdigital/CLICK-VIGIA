@@ -1,8 +1,22 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="120" alt="iCSee Local Control logo" />
+<img src="docs/branding/CLICK_VIGIA.png" width="220" alt="CLICK VIGÍA - by CLICK TV DIGITAL" />
 
-# iCSee Local Control
+# CLICK VIGÍA
+
+**Tus cámaras. Tu control. Tu seguridad.**
+
+*by CLICK TV DIGITAL*
+
+**Aplicación Android de control local de cámaras compatibles con DVRIP y RTSP.**
+
+</div>
+
+---
+
+<div align="center">
+
+**Basado en el proyecto original [iCSee Local Control](https://github.com/voidnullvalue/Icsee-android).**
 
 **Local-only Android control for iCSee / Xiongmai / XMEye cameras over their native DVRIP protocol — no cloud account, no cloud SDK, no analytics.**
 
