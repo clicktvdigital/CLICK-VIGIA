@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, clicktv-desarrollo]
   pull_request:
@@ -37,8 +38,16 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1"
         run: ./gradlew assembleDebug --no-daemon --max-workers=1 --console=plain --stacktrace
 
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: icsee-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
       - name: Prepare CLICK VIGIA release keystore
-        if: github.event_name == 'push' && github.repository == 'clicktvdigital/CLICK-VIGIA'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'clicktvdigital/CLICK-VIGIA'
         shell: bash
         env:
           CLICK_VIGIA_KEYSTORE_B64: ${{ secrets.CLICK_VIGIA_KEYSTORE_B64 }}
@@ -49,7 +58,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/click-vigia-release.jks"
 
       - name: Build signed CLICK VIGIA release APK
-        if: github.event_name == 'push' && github.repository == 'clicktvdigital/CLICK-VIGIA'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'clicktvdigital/CLICK-VIGIA'
         env:
           CLICK_VIGIA_KEYSTORE_PATH: ${{ runner.temp }}/click-vigia-release.jks
           CLICK_VIGIA_STORE_PASSWORD: ${{ secrets.CLICK_VIGIA_STORE_PASSWORD }}
@@ -63,14 +72,6 @@ jobs:
         with:
           name: click-vigia-release-apk
           path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-
-      - name: Upload debug APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: icsee-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload test/lint reports on failure
