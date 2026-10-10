@@ -1,4 +1,4 @@
-# CONTINUAR AQUI - ICSee Android
+# CONTINUAR AQUÍ — CLICK VIGÍA
 
 ## Estado al 8 de octubre de 2026
 - Carpeta Termux: ~/Icsee-android
@@ -62,3 +62,96 @@ No hacer push al repositorio original.
 - Firma Release actual: debug; pendiente definir firma propia y permanente.
 - No publicar APK ni crear Release antes de validar compilación, firma y recursos.
 - Commit y push pendientes, exclusivamente a github-propio.
+
+
+## Estado actual — 9 de octubre de 2026
+
+### Repositorio y flujo
+
+- Proyecto local: `~/Icsee-android`.
+- Rama activa: `clicktv-desarrollo`.
+- Repositorio propio: `clicktvdigital/CLICK-VIGIA` (privado).
+- Remoto autorizado para nuestros cambios: `github-propio`.
+- `origin` sigue apuntando a `voidnullvalue/Icsee-android` y debe tratarse únicamente como upstream.
+- No hacer push a `origin`.
+- No hacer push a `main` sin autorización expresa porque el workflow de Release actúa sobre `main`.
+- Compilaciones Android normales: **GitHub Actions**.
+- No ejecutar Gradle Android en el teléfono salvo prueba excepcional autorizada.
+- Termux: edición ligera, Git, ADB, instalación, inspección y pruebas físicas.
+
+### Sistema de continuidad
+
+- Leer siempre `AGENTS.md`, `README.md` y `docs/CONTINUAR_AQUI.md` antes de modificar.
+- `AGENTS.md` contiene las reglas operativas obligatorias.
+- `.github/workflows/continuity.yml` verifica que cambios importantes de código también actualicen README y este documento.
+- Después de avances importantes: revisar diff, actualizar documentación, commit y push a `github-propio`, esperar CI y recién después probar el APK.
+- Mantener respaldos antes de cambios importantes.
+
+### Integración V380 Pro
+
+Objetivo: convertir CLICK VIGÍA en una plataforma multiprotocolo capaz de detectar cámaras antiguas y modernas y habilitar únicamente las capacidades compatibles.
+
+Cámara V380 Pro de prueba:
+
+- Nombre: Casa.
+- IP LAN observada: `192.168.100.170`.
+- Servicio propietario: TCP `8800`.
+- RTSP `554`: cerrado en esta cámara.
+- Hardware: `HsAkQQVL`.
+- Firmware: `AppEV3L_V2_V1.0.5.2_20250102`.
+- La aplicación oficial V380 Pro reproduce vídeo correctamente.
+
+Primer cambio arquitectónico realizado localmente:
+
+- Nuevo `CameraProtocol`.
+- Protocolos iniciales:
+  - `ICSEE_DVRIP`
+  - `V380_8800`
+- `CameraDescriptor` mantiene `ICSEE_DVRIP` como valor predeterminado para conservar compatibilidad con cámaras existentes.
+- `CameraStore` persiste el protocolo y acepta datos antiguos sin ese campo.
+- Todavía no existe transporte de vídeo V380 dentro de CLICK VIGÍA.
+- ICSee/DVRIP/RTSP existente no debe modificarse destructivamente.
+
+Respaldo previo al cambio V380:
+
+`backups/v380_protocol_20261009_224231`
+
+### Arquitectura objetivo
+
+Separar protocolos mediante backends y detección de capacidades, por ejemplo:
+
+`CameraBackend -> ICSeeBackend / V380Backend / futuros backends`
+
+CLICK VIGÍA deberá contemplar:
+
+- detección automática de protocolo;
+- vídeo local;
+- audio y micrófono cuando sean compatibles;
+- PTZ y presets;
+- iluminación/IR;
+- grabaciones y eventos;
+- configuración básica y avanzada;
+- interfaz para teléfono/tablet;
+- futura interfaz Android TV;
+- acceso local directo;
+- acceso remoto seguro sin exponer innecesariamente puertos de cámara.
+
+### Última compilación local
+
+Se inició accidentalmente `assembleDebug` en Termux y se canceló manualmente con `Ctrl+C` durante `compileDebugKotlin`.
+
+Resultado mostrado: `130`.
+
+Esto significa **interrupción manual**, no fallo confirmado del código.
+
+No repetir compilación local. La próxima validación debe realizarse mediante GitHub Actions.
+
+### Próximos pasos
+
+1. Revisar el diff del sistema de continuidad.
+2. Revisar el diff del nuevo `CameraProtocol`.
+3. Verificar que no haya secretos ni archivos privados.
+4. Commit en `clicktv-desarrollo`.
+5. Push exclusivamente a `github-propio`.
+6. Esperar GitHub Actions.
+7. Si CI pasa, continuar con el backend V380 sin romper ICSee.

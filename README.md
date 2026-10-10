@@ -208,3 +208,28 @@ camera under the author's control.
 - La aplicación original y CLICK VIGÍA se consideran instalaciones distintas en Android.
 - Pendiente: validar compilación, icono adaptativo y firma Release antes de distribuir APK.
 - Se conserva la atribución y licencia del proyecto original.
+
+
+## Flujo de continuidad y compilación
+
+Antes de modificar CLICK VIGÍA se deben leer `AGENTS.md`, este `README.md` y
+`docs/CONTINUAR_AQUI.md`.
+
+- Desarrollo principal: `clicktv-desarrollo`.
+- Repositorio propio: `clicktvdigital/CLICK-VIGIA`.
+- El repositorio original `voidnullvalue/Icsee-android` se conserva como upstream y no recibe nuestros cambios.
+- Las compilaciones Android normales se ejecutan mediante **GitHub Actions**, no directamente en el teléfono.
+- Termux se reserva para edición ligera, Git, ADB, instalación y pruebas físicas.
+- Un workflow de continuidad exige actualizar README y `docs/CONTINUAR_AQUI.md` cuando cambie código relevante.
+
+### Evolución multiprotocolo
+
+CLICK VIGÍA evoluciona hacia una arquitectura capaz de detectar y controlar
+distintas familias de cámaras sin romper el soporte ICSee existente.
+
+Estado arquitectónico actual:
+
+- `ICSEE_DVRIP`: soporte existente y funcional.
+- `V380_8800`: integración en desarrollo.
+- Futuras extensiones podrán incorporar ONVIF, RTSP genérico, HTTP/MJPEG u otros protocolos compatibles.
+- Las funciones visibles deberán depender de las capacidades realmente verificadas de cada cámara.

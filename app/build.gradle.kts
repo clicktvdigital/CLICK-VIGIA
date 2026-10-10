@@ -15,6 +15,18 @@ fun liveTestValue(key: String, envKey: String): String {
     return System.getenv(envKey) ?: liveTestProps.getProperty(key) ?: ""
 }
 
+val clickVigiaKeystorePath = System.getenv("CLICK_VIGIA_KEYSTORE_PATH")
+val clickVigiaStorePassword = System.getenv("CLICK_VIGIA_STORE_PASSWORD")
+val clickVigiaKeyAlias = System.getenv("CLICK_VIGIA_KEY_ALIAS")
+val clickVigiaKeyPassword = System.getenv("CLICK_VIGIA_KEY_PASSWORD")
+
+val hasClickVigiaReleaseSigning = listOf(
+    clickVigiaKeystorePath,
+    clickVigiaStorePassword,
+    clickVigiaKeyAlias,
+    clickVigiaKeyPassword,
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.voidnullvalue.icseelocal"
     compileSdk = 36
@@ -43,14 +55,26 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (hasClickVigiaReleaseSigning) {
+            create("clickVigiaRelease") {
+                storeFile = file(clickVigiaKeystorePath!!)
+                storePassword = clickVigiaStorePassword
+                keyAlias = clickVigiaKeyAlias
+                keyPassword = clickVigiaKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Sign the release build with the standard debug key so the produced
-            // app-release.apk is directly installable (sideload). Swap this for a
-            // real keystore/signingConfig when publishing through a store.
-            signingConfig = signingConfigs.getByName("debug")
+            // CLICK VIGIA Release: nunca usar firma debug.
+            // GitHub Actions proporciona la firma permanente mediante Secrets.
+            if (hasClickVigiaReleaseSigning) {
+                signingConfig = signingConfigs.getByName("clickVigiaRelease")
+            }
         }
         debug {
             isMinifyEnabled = false

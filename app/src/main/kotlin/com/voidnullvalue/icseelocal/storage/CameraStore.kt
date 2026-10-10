@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.voidnullvalue.icseelocal.model.CameraDescriptor
+import com.voidnullvalue.icseelocal.model.CameraProtocol
 import com.voidnullvalue.icseelocal.model.StreamType
 import com.voidnullvalue.icseelocal.session.CameraCredentials
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,7 @@ internal data class StoredCamera(
     val id: String,
     val displayName: String,
     val host: String,
+    val protocol: String = CameraProtocol.ICSEE_DVRIP.name,
     val dvripPort: Int,
     val channel: Int,
     val streamType: String,
@@ -40,7 +42,9 @@ internal data class StoredCamera(
     val credentialCiphertextBase64: String? = null,
 ) {
     fun toDescriptor() = CameraDescriptor(
-        id = id, displayName = displayName, host = host, dvripPort = dvripPort, channel = channel,
+        id = id, displayName = displayName, host = host,
+        protocol = runCatching { CameraProtocol.valueOf(protocol) }.getOrDefault(CameraProtocol.ICSEE_DVRIP),
+        dvripPort = dvripPort, channel = channel,
         streamType = StreamType.valueOf(streamType), rtspFallbackEnabled = rtspFallbackEnabled, rtspPort = rtspPort,
         mac = mac, serialNumber = serialNumber, pid = pid, firmwareVersion = firmwareVersion,
         httpPort = httpPort, sslPort = sslPort, udpPort = udpPort,
@@ -51,7 +55,8 @@ internal data class StoredCamera(
 internal data class StoredCredentials(val username: String, val password: String)
 
 private fun CameraDescriptor.toStored(ivBase64: String?, ciphertextBase64: String?) = StoredCamera(
-    id = id, displayName = displayName, host = host, dvripPort = dvripPort, channel = channel,
+    id = id, displayName = displayName, host = host, protocol = protocol.name,
+    dvripPort = dvripPort, channel = channel,
     streamType = streamType.name, rtspFallbackEnabled = rtspFallbackEnabled, rtspPort = rtspPort,
     mac = mac, serialNumber = serialNumber, pid = pid, firmwareVersion = firmwareVersion,
     httpPort = httpPort, sslPort = sslPort, udpPort = udpPort,

@@ -2,6 +2,8 @@ package com.voidnullvalue.icseelocal.model
 
 enum class StreamType { MAIN, SUB }
 
+enum class CameraProtocol { ICSEE_DVRIP, V380_8800 }
+
 /**
  * A camera the app knows about, either saved locally or freshly discovered.
  * Discovery metadata fields are null for manually-added cameras.
@@ -10,6 +12,7 @@ data class CameraDescriptor(
     val id: String,
     val displayName: String,
     val host: String,
+    val protocol: CameraProtocol = CameraProtocol.ICSEE_DVRIP,
     val dvripPort: Int = 34567,
     val channel: Int = 0,
     val streamType: StreamType = StreamType.MAIN,
