@@ -191,3 +191,4 @@ Pendiente:
   PLAY/PAUSE reconecta. Botones del pad PTZ enfocables (mantener OK = mover). Foco neón `NeonFocus`
   (#00F5FF). Tema con roles terciarios/inversos explícitos para evitar el morado base de Material 3.
 - TV de pruebas: 1920×1080, 320 dpi (≈960×540 dp), solo armeabi-v7a.
+- `release.yml` queda solo con `workflow_dispatch`: crear o actualizar `main` ya no publica Releases.

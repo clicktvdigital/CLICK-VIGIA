@@ -181,6 +181,8 @@ Requisitos: JDK 17 y Android SDK 36.
   `CLICK_VIGIA_KEY_PASSWORD`). Sin esos *Secrets* (por ejemplo en un fork) el Release no se firma.
 - Identificador Android: `com.clicktvdigital.vigia`. Namespace Kotlin heredado:
   `com.voidnullvalue.icseelocal`.
+- **Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): solo manual
+  (*Run workflow*); un push a `main` nunca publica versiones por sí solo.
 - Compilar en ARM64 (Termux/proot): ver [`BUILDING_IN_PROOT.md`](BUILDING_IN_PROOT.md).
 - Pruebas contra hardware real: parámetros en `local-test.properties` (ignorado por git;
   plantilla en `local-test.properties.example`). Ver [`TESTING.md`](TESTING.md).

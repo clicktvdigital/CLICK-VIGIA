@@ -1,9 +1,8 @@
 name: Build & Release
 
+# CLICK VIGÍA: solo manual. Un push a main ya no crea tags ni Releases automáticamente;
+# publicar una versión es una decisión explícita (Actions → Build & Release → Run workflow).
 on:
-  push:
-    branches:
-      - "main"
   workflow_dispatch:
 
 permissions:
