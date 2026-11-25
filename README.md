@@ -175,7 +175,7 @@ Requisitos: JDK 17 y Android SDK 36.
 # → app/build/outputs/apk/phoneArm64/debug/app-phoneArm64-debug.apk
 ```
 
-- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): APK debug, pruebas unitarias (registro por test, límite 10 min) y,
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): APK debug, pruebas unitarias (registro por test, límite de 10 min) y,
   en el repositorio propio, los 4 APK Release firmados con la clave permanente
   (`CLICK_VIGIA_KEYSTORE_B64`, `CLICK_VIGIA_STORE_PASSWORD`, `CLICK_VIGIA_KEY_ALIAS`,
   `CLICK_VIGIA_KEY_PASSWORD`). Sin esos *Secrets* (por ejemplo en un fork) el Release no se firma.

@@ -1,3 +1,4 @@
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -178,7 +179,7 @@ dependencies {
 // Pruebas unitarias: registrar cada test (para detectar cuál se cuelga en CI) y
 // cortar la tarea si supera 10 minutos en lugar de agotar el tiempo del job.
 tasks.withType<Test>().configureEach {
-    timeout.set(java.time.Duration.ofMinutes(10))
+    timeout.set(Duration.ofMinutes(10))
     testLogging {
         events("started", "passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
