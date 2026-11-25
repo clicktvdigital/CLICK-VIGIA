@@ -174,3 +174,13 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+
+// Pruebas unitarias: registrar cada test (para detectar cuál se cuelga en CI) y
+// cortar la tarea si supera 10 minutos en lugar de agotar el tiempo del job.
+tasks.withType<Test>().configureEach {
+    timeout.set(java.time.Duration.ofMinutes(10))
+    testLogging {
+        events("started", "passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

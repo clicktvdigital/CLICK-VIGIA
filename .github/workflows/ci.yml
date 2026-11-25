@@ -10,7 +10,7 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -37,11 +37,6 @@ jobs:
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1"
         run: ./gradlew assemblePhoneArm64Debug --no-daemon --max-workers=1 --console=plain --stacktrace
-
-      - name: Run unit tests
-        env:
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1"
-        run: ./gradlew testPhoneArm64DebugUnitTest --no-daemon --max-workers=1 --console=plain
 
       - name: Upload debug APK
         if: success()
@@ -91,6 +86,12 @@ jobs:
           name: click-vigia-release-apk
           path: dist/
           if-no-files-found: error
+
+      - name: Run unit tests
+        timeout-minutes: 14
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1"
+        run: ./gradlew testPhoneArm64DebugUnitTest --no-daemon --max-workers=1 --console=plain
 
       - name: Upload test/lint reports on failure
         if: failure()

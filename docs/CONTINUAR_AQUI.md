@@ -192,3 +192,4 @@ Pendiente:
   (#00F5FF). Tema con roles terciarios/inversos explícitos para evitar el morado base de Material 3.
 - TV de pruebas: 1920×1080, 320 dpi (≈960×540 dp), solo armeabi-v7a.
 - `release.yml` queda solo con `workflow_dispatch`: crear o actualizar `main` ya no publica Releases.
+- CI: APK firmados antes de las pruebas; pruebas con registro por test y límite de 10 min (un test se colgaba >20 min el 2026-11-25).
