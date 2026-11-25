@@ -185,3 +185,5 @@ Pendiente:
 - Probar en el celular y en el TV el APK firmado de CI (perfil phoneArm64 y tvFhd).
 - Android 5.1 (API 22) para TV Box no está soportado: minSdk 26.
 - El historial de git contiene IPs privadas de la red doméstica en commits anteriores (bajo riesgo).
+- Vivo en TV a pantalla completa: flechas del control = PTZ (mantener/soltar), OK = mostrar controles.
+- Regla: nunca modificar la IP estática de la cámara; el escaneo es de solo lectura.

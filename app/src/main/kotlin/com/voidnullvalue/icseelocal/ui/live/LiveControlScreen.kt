@@ -116,6 +116,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -346,6 +352,10 @@ fun LiveControlScreen(
     val tvDevice = remember { com.voidnullvalue.icseelocal.ui.components.isTelevision(context) }
     var fullscreen by remember { mutableStateOf(tvDevice) }
     var fsChromeVisible by remember { mutableStateOf(true) }
+    val tvVideoFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(fullscreen, tvDevice) {
+        if (fullscreen && tvDevice) runCatching { tvVideoFocus.requestFocus() }
+    }
     var menuOpen by remember { mutableStateOf(false) }
     var bottomTab by remember { mutableStateOf(LiveBottomTab.Controls) }
     // Digital zoom (view transform — not PTZ optical zoom).
@@ -543,7 +553,17 @@ fun LiveControlScreen(
             Modifier
                 .fillMaxWidth()
                 .weight(if (fullscreen) 1f else 0.42f)
-                .clip(if (fullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(0.dp)),
+                .clip(if (fullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(0.dp))
+                .then(
+                    if (fullscreen && tvDevice) {
+                        Modifier
+                            .focusRequester(tvVideoFocus)
+                            .focusable()
+                            .onPreviewKeyEvent { ev -> handleTvRemoteKey(ev, fsChromeVisible, viewModel, onShowChrome = { fsChromeVisible = true }) }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Box(
                 Modifier
@@ -2232,4 +2252,37 @@ private fun NumberSpinnerField(value: Int, range: IntRange, onChange: (Int) -> U
         singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
     )
+}
+
+/**
+ * Remote control on the full-screen TV live view, while the on-screen controls are
+ * hidden: arrows drive PTZ (hold = continuous move, release = stop; cameras without
+ * PTZ simply ignore it), OK/ENTER shows the controls. BACK is left to the screen's
+ * BackHandler (exit full screen, then the list).
+ */
+private fun handleTvRemoteKey(
+    event: KeyEvent,
+    chromeVisible: Boolean,
+    viewModel: LiveControlViewModel,
+    onShowChrome: () -> Unit,
+): Boolean {
+    if (chromeVisible) return false
+    val native = event.nativeKeyEvent
+    val command = when (native.keyCode) {
+        android.view.KeyEvent.KEYCODE_DPAD_UP -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_UP
+        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_DOWN
+        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_LEFT
+        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_RIGHT
+        android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+        android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+            if (event.type == KeyEventType.KeyUp) onShowChrome()
+            return true
+        }
+        else -> return false
+    }
+    when (event.type) {
+        KeyEventType.KeyDown -> if (native.repeatCount == 0) viewModel.onPtzDown(command)
+        KeyEventType.KeyUp -> viewModel.onPtzUp()
+    }
+    return true
 }

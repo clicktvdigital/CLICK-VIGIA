@@ -341,7 +341,7 @@ private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, otherSubnet: Boolean, 
                 )
                 if (otherSubnet) {
                     Text(
-                        "Está en otra subred IPv4: este equipo solo podrá conectarse si el router o el repetidor enrutan esa red, o si la cámara pasa a la subred del celular/TV.",
+                        "Otra subred IPv4. Se respeta la IP fija de la cámara: conecta este celular/TV a esa misma red (por ejemplo, al repetidor) o usa un router que la enrute.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.statusColors.reconnecting,
                     )

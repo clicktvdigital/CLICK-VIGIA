@@ -99,6 +99,8 @@ Muchas apps se confunden ahí. CLICK VIGÍA trabaja solo en **IPv4**:
   muestra con un aviso para que pongas la cámara en la subred del celular/TV.
 - **Entrada directa**: escribe una IPv4 (`192.168.1.10`), tres octetos (`192.168.1`) o pega una URL
   (`rtsp://…@192.168.1.10:554/…`); la app extrae la IPv4.
+- **Se respeta la IP fija de la cámara**: el escáner solo lee (sondas sin login) y nunca cambia la
+  red ni la configuración de la cámara.
 - Al guardar o probar, la dirección se **normaliza a IPv4 limpia** (sin esquema, puerto, espacios ni
   ceros a la izquierda), y con ella se construyen las URL RTSP/NETIP en celular y TV.
 
@@ -139,7 +141,9 @@ micrófono, cámara ni Bluetooth.
 |---|---|
 | ▲ ▼ ◀ ▶ | Mueve el foco; el elemento enfocado se resalta con un borde de color y se agranda ligeramente. |
 | OK | Abre la cámara, pulsa el botón o, en la cuadrícula, abre en pantalla completa la cámara que se está reproduciendo. |
-| ATRÁS | En vivo: primero muestra los controles, luego vuelve a la lista. |
+| ▲ ▼ ◀ ▶ en vivo a pantalla completa | Mueven la cámara (PTZ): mantener pulsado = movimiento continuo, soltar = parar. |
+| OK en vivo a pantalla completa | Muestra los controles (reconectar, calidad FHD/HD, audio, PTZ, presets, grabar). |
+| ATRÁS | En vivo: sale de pantalla completa a los controles; otra vez, vuelve a la lista. |
 
 - En la **cuadrícula**, al mover el foco sobre una cámara empieza a reproducirse; OK la abre a
   pantalla completa.
