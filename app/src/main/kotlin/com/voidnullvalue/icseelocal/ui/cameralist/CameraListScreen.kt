@@ -59,6 +59,8 @@ import com.voidnullvalue.icseelocal.ui.components.AppScaffold
 import com.voidnullvalue.icseelocal.ui.components.GradientButton
 import com.voidnullvalue.icseelocal.ui.components.IconBadge
 import com.voidnullvalue.icseelocal.ui.components.SectionCard
+import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
+import androidx.compose.material3.LinearProgressIndicator
 import com.voidnullvalue.icseelocal.ui.theme.statusColors
 import java.io.File
 import kotlinx.coroutines.delay
@@ -78,7 +80,10 @@ fun CameraListScreen(
     val discovering by viewModel.discovering.collectAsState()
     val onlineIds by viewModel.onlineCameras.collectAsState()
     val previewThumbs by viewModel.previewThumbs.collectAsState()
+    val scanProgress by viewModel.scanProgress.collectAsState()
+    val scanMessage by viewModel.scanMessage.collectAsState()
     var subnet by remember { mutableStateOf(viewModel.suggestedSubnet()) }
+    val deviceSubnet = remember { viewModel.deviceSubnet() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(lifecycleOwner) {
@@ -92,7 +97,8 @@ fun CameraListScreen(
     }
 
     AppScaffold(
-        title = "iCSee Local Control",
+        title = "Alerta Click Vigía",
+        subtitle = "Control Local de Cámaras IP",
         actions = {
             IconButton(onClick = onOpenGrid, enabled = saved.isNotEmpty()) {
                 Icon(Icons.Default.GridView, contentDescription = "Cuadrícula de cámaras")
@@ -115,13 +121,13 @@ fun CameraListScreen(
             item {
                 SectionCard(title = "Buscar cámaras", icon = Icons.Default.Search) {
                     Text(
-                        "Busca cámaras en tu red o vincula una nueva por Bluetooth.",
+                        "Escanea tu red local (NETIP/Sofia 34567, RTSP 554, ONVIF 80/8080/8899) o vincula una cámara nueva por Bluetooth. Todo ocurre dentro de tu red, sin nube.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                         GradientButton(
-                            text = if (discovering) "Buscando…" else "Buscar en la red",
+                            text = if (discovering) "Escaneando…" else "Escanear red local",
                             icon = Icons.Default.Search,
                             busy = discovering,
                             onClick = viewModel::refreshDiscovery,
@@ -134,11 +140,38 @@ fun CameraListScreen(
                             Text("Bluetooth")
                         }
                     }
+                    FilledTonalButton(
+                        onClick = viewModel::scanExtended,
+                        enabled = !discovering,
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).tvFocusRing(RoundedCornerShape(20.dp)),
+                    ) {
+                        Text("Escaneo ampliado IPv4 (cámaras con IP fija tras repetidor)")
+                    }
+                    scanProgress?.let { p ->
+                        LinearProgressIndicator(
+                            progress = { if (p.total == 0) 0f else p.done.toFloat() / p.total },
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        )
+                        Text(
+                            "Revisados ${p.done} de ${p.total} equipos…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    scanMessage?.let { msg ->
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = subnet,
                             onValueChange = { subnet = it },
-                            label = { Text("Buscar subred (VPN), p. ej. 192.168.88") },
+                            label = { Text("IPv4 directa o subred: 192.168.1.10 / 192.168.1") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
@@ -180,14 +213,18 @@ fun CameraListScreen(
             if (discovered.isNotEmpty()) {
                 item {
                     Text(
-                        "Encontrada en la red local",
+                        "Encontradas en la red local",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                     )
                 }
                 items(discovered, key = { it.identityKey }) { beacon ->
-                    DiscoveredCameraCard(beacon, onAdd = { onAddDiscovered(beacon) })
+                    DiscoveredCameraCard(
+                        beacon,
+                        otherSubnet = deviceSubnet.isNotBlank() && !beacon.hostIp.startsWith("$deviceSubnet."),
+                        onAdd = { onAddDiscovered(beacon) },
+                    )
                 }
             }
             item { Spacer(Modifier.padding(bottom = 24.dp)) }
@@ -205,7 +242,7 @@ private fun SavedCameraCard(
 ) {
     val status = MaterialTheme.statusColors
     Surface(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).tvFocusRing(),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -284,18 +321,38 @@ private fun CameraPreviewThumb(preview: CameraListThumb?, online: Boolean) {
 }
 
 @Composable
-private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, onAdd: () -> Unit) {
+private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, otherSubnet: Boolean, onAdd: () -> Unit) {
     Surface(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).tvFocusRing(),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clickable(onClick = onAdd).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(Icons.Default.Videocam)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(beacon.hostName.ifBlank { beacon.hostIp }, style = MaterialTheme.typography.titleSmall)
-                Text("${beacon.hostIp}:${beacon.tcpPort} · ${beacon.mac}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    listOf(beacon.hostIp, beacon.serviceLabels.joinToString(" · "), beacon.mac)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (otherSubnet) {
+                    Text(
+                        "Está en otra subred IPv4: este equipo solo podrá conectarse si el router o el repetidor enrutan esa red, o si la cámara pasa a la subred del celular/TV.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.statusColors.reconnecting,
+                    )
+                }
+                if (!beacon.netip) {
+                    Text(
+                        "Sin NETIP: se añadirá con RTSP; el control completo (PTZ, ajustes, grabaciones) requiere NETIP.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             GradientButton(text = "Añadir", onClick = onAdd)
         }

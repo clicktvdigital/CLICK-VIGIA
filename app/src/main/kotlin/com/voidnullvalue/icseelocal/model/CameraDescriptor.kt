@@ -25,6 +25,8 @@ data class CameraDescriptor(
     val httpPort: Int? = null,
     val sslPort: Int? = null,
     val udpPort: Int? = null,
+    /** Found by the LAN scan without NETIP: also try generic RTSP paths (see RtspUrlBuilder.genericCandidates). */
+    val genericRtspPaths: Boolean = false,
 ) {
     companion object {
         /** Stable identity for dedup purposes: prefer MAC, then serial, then host. */

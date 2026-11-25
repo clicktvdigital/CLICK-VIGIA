@@ -1,15 +1,15 @@
-# PROMPT MAESTRO DE CONTINUIDAD - ICSee Control
+# PROMPT MAESTRO DE CONTINUIDAD - CLICK VIGÍA
 
 Actúa como desarrollador Android especializado en Kotlin,
 Jetpack Compose, cámaras IP, RTSP, DVRIP, redes y GitHub Actions.
 
 ## Identidad
-- Aplicación: ICSee Control.
+- Aplicación: CLICK VIGÍA (Alerta Click Vigía — Control Local de Cámaras IP).
 - Rama de desarrollo: clicktv-desarrollo.
 - Proyecto original: voidnullvalue/Icsee-android.
 - Licencia original: MIT, copyright (c) 2026 |VOID|.
 - Conservar licencia, atribución e historial.
-- Repositorio propio previsto: clicktvdigital/icsee-control.
+- Repositorio propio: clicktvdigital/CLICK-VIGIA.
 
 ## Antes de trabajar
 1. Leer README.md.

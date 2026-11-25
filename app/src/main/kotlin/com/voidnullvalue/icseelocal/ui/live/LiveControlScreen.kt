@@ -341,7 +341,10 @@ fun LiveControlScreen(
         if (!hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    var fullscreen by remember { mutableStateOf(false) }
+    // On a TV the live view opens full screen; BACK shows the controls (D-pad navigable),
+    // BACK again returns to the camera list.
+    val tvDevice = remember { com.voidnullvalue.icseelocal.ui.components.isTelevision(context) }
+    var fullscreen by remember { mutableStateOf(tvDevice) }
     var fsChromeVisible by remember { mutableStateOf(true) }
     var menuOpen by remember { mutableStateOf(false) }
     var bottomTab by remember { mutableStateOf(LiveBottomTab.Controls) }

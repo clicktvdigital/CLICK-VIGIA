@@ -74,7 +74,7 @@ jobs:
           fi
 
           TAG="v$VERSION"
-          APK="icsee-camera-$TAG.apk"
+          APK="clickvigia-phone-arm64-v8a-$TAG.apk"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; refusing to overwrite it." >&2
@@ -111,13 +111,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testPhoneArm64DebugUnitTest
 
       - name: Build release APK
         run: ./gradlew assembleRelease -x test
 
       - name: Name the artifact
-        run: cp app/build/outputs/apk/release/app-release.apk "${{ steps.release.outputs.apk }}"
+        run: cp app/build/outputs/apk/phoneArm64/release/app-phoneArm64-release.apk "${{ steps.release.outputs.apk }}"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

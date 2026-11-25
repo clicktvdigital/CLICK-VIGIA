@@ -37,6 +37,7 @@ internal data class StoredCamera(
     val httpPort: Int? = null,
     val sslPort: Int? = null,
     val udpPort: Int? = null,
+    val genericRtspPaths: Boolean = false,
     // Keystore-encrypted; never plaintext at rest.
     val credentialIvBase64: String? = null,
     val credentialCiphertextBase64: String? = null,
@@ -48,6 +49,7 @@ internal data class StoredCamera(
         streamType = StreamType.valueOf(streamType), rtspFallbackEnabled = rtspFallbackEnabled, rtspPort = rtspPort,
         mac = mac, serialNumber = serialNumber, pid = pid, firmwareVersion = firmwareVersion,
         httpPort = httpPort, sslPort = sslPort, udpPort = udpPort,
+        genericRtspPaths = genericRtspPaths,
     )
 }
 
@@ -60,6 +62,7 @@ private fun CameraDescriptor.toStored(ivBase64: String?, ciphertextBase64: Strin
     streamType = streamType.name, rtspFallbackEnabled = rtspFallbackEnabled, rtspPort = rtspPort,
     mac = mac, serialNumber = serialNumber, pid = pid, firmwareVersion = firmwareVersion,
     httpPort = httpPort, sslPort = sslPort, udpPort = udpPort,
+    genericRtspPaths = genericRtspPaths,
     credentialIvBase64 = ivBase64, credentialCiphertextBase64 = ciphertextBase64,
 )
 

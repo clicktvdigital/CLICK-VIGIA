@@ -30,3 +30,8 @@ __pycache__/
 
 # Copias temporales de desarrollo
 *.bak_*
+
+# Índices locales de análisis y caches de Kotlin (no publicar)
+graphify-out/
+.kotlin/
+*.bak

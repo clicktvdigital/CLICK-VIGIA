@@ -284,6 +284,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                     channel = found.channel + 1,
                     mainStream = found.streamType == StreamType.MAIN,
                     preferFactoryRtspAccount = found.rtspFallbackEnabled,
+                    tryGenericPaths = found.genericRtspPaths,
                 )
             } catch (_: Exception) {
                 // DVR already closed; the normal RTSP reconnect action remains available.
@@ -316,6 +317,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 channel = updated.channel + 1,
                 mainStream = type == StreamType.MAIN,
                 preferFactoryRtspAccount = updated.rtspFallbackEnabled,
+                tryGenericPaths = updated.genericRtspPaths,
             )
         }
     }
@@ -862,6 +864,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                         channel = found.channel + 1,
                         mainStream = found.streamType == StreamType.MAIN,
                         preferFactoryRtspAccount = found.rtspFallbackEnabled,
+                        tryGenericPaths = found.genericRtspPaths,
                     )
                 } catch (e: Exception) {
                     // RTSP startup failure is not fatal; DVRIP session can still work
@@ -1085,7 +1088,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 return@launch
             }
-            _statusToast.value = "Este firmware no expone ShowTrack. Desactiva «Mostrar seguimiento» en iCSee."
+            _statusToast.value = "Este firmware no expone ShowTrack. Desactiva «Mostrar seguimiento» en la app del fabricante."
         }
     }
 
@@ -1628,6 +1631,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                         channel = found.channel + 1,
                         mainStream = found.streamType == StreamType.MAIN,
                         preferFactoryRtspAccount = found.rtspFallbackEnabled,
+                        tryGenericPaths = found.genericRtspPaths,
                     )
                 } catch (_: Exception) {
                     // RTSP restart failure is not fatal

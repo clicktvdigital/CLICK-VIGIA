@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
+import com.voidnullvalue.icseelocal.discovery.LanCameraScanner
 
 data class CameraSettingsUiState(
     val id: String = UUID.randomUUID().toString(),
@@ -31,9 +32,11 @@ data class CameraSettingsUiState(
     val host: String = "",
     val dvripPort: String = "34567",
     val channel: String = "0",
-    val streamType: StreamType = StreamType.MAIN,
+    // Perfiles ligeros (TV Box HD, celular antiguo) arrancan en sub-stream para decodificar con fluidez.
+    val streamType: StreamType = if (com.voidnullvalue.icseelocal.BuildConfig.PROFILE_LITE) StreamType.SUB else StreamType.MAIN,
     val rtspFallbackEnabled: Boolean = false,
     val rtspPort: String = "554",
+    val genericRtspPaths: Boolean = false,
     val username: String = "",
     val password: String = "",
     val isExisting: Boolean = false,
@@ -83,6 +86,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                 streamType = found.streamType,
                 rtspFallbackEnabled = found.rtspFallbackEnabled,
                 rtspPort = found.rtspPort.toString(),
+                genericRtspPaths = found.genericRtspPaths,
                 username = creds?.username ?: "",
                 password = creds?.password ?: "",
                 isExisting = true,
@@ -118,6 +122,10 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
             httpPort = beacon.httpPort.takeIf { it > 0 },
             sslPort = beacon.sslPort.takeIf { it > 0 },
             udpPort = beacon.udpPort.takeIf { it > 0 },
+            // RTSP confirmed by the LAN scan: offer it straight away (still editable before saving).
+            rtspFallbackEnabled = beacon.rtspPort > 0,
+            rtspPort = (beacon.rtspPort.takeIf { it > 0 } ?: 554).toString(),
+            genericRtspPaths = !beacon.netip,
         )
     }
 
@@ -149,7 +157,9 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun save(onSaved: () -> Unit) {
-        val s = _state.value
+        // Always connect/save with a clean IPv4 (no scheme, port, spaces or leading zeros).
+        val s = _state.value.let { it.copy(host = LanCameraScanner.cleanHost(it.host)) }
+        if (s.host != _state.value.host) _state.value = _state.value.copy(host = s.host)
         if (s.host.isBlank()) {
             _state.value = s.copy(saveError = "Introduce la dirección IP o el nombre del equipo.")
             return
@@ -170,6 +180,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                         streamType = s.streamType,
                         rtspFallbackEnabled = s.rtspFallbackEnabled,
                         rtspPort = s.rtspPort.toIntOrNull() ?: 554,
+                        genericRtspPaths = s.genericRtspPaths,
                         mac = s.mac,
                         serialNumber = s.serialNumber,
                         pid = s.pid,
@@ -200,7 +211,9 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun testConnection() {
-        val s = _state.value
+        // Always connect/save with a clean IPv4 (no scheme, port, spaces or leading zeros).
+        val s = _state.value.let { it.copy(host = LanCameraScanner.cleanHost(it.host)) }
+        if (s.host != _state.value.host) _state.value = _state.value.copy(host = s.host)
         viewModelScope.launch {
             _state.value = s.copy(testing = true, testResult = null)
             // All the socket work runs off the main thread; catching Throwable
@@ -260,7 +273,9 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
      * one that actually works.
      */
     fun retrieveRealCredentials() {
-        val s = _state.value
+        // Always connect/save with a clean IPv4 (no scheme, port, spaces or leading zeros).
+        val s = _state.value.let { it.copy(host = LanCameraScanner.cleanHost(it.host)) }
+        if (s.host != _state.value.host) _state.value = _state.value.copy(host = s.host)
         if (s.host.isBlank()) {
             _state.value = _state.value.copy(retrieveCredsError = "Introduce la dirección de la cámara.")
             return

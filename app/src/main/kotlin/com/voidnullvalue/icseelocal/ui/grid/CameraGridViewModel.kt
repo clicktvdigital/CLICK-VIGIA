@@ -71,6 +71,7 @@ class CameraGridViewModel(application: Application) : AndroidViewModel(applicati
                 channel = cam.channel + 1,
                 mainStream = cam.streamType == StreamType.MAIN,
                 preferFactoryRtspAccount = cam.rtspFallbackEnabled,
+                tryGenericPaths = cam.genericRtspPaths,
             )
         }
     }

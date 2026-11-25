@@ -28,8 +28,8 @@ El selector está restringido al hardware XM530_R80X20-PQ_8M y firmware V5.00.R0
 
 | Ajuste | Valor del protocolo observado | Presentación |
 |---|---|---|
-| IP de cámara | 0x3364A8C0 | 192.168.100.51 |
-| Puerta de enlace | 0x0164A8C0 | 192.168.100.1 |
+| IP de cámara | 0x6401A8C0 | 192.168.1.100 (ejemplo) |
+| Puerta de enlace | 0x0101A8C0 | 192.168.1.1 (ejemplo) |
 | Máscara de subred | 0x00FFFFFF | 255.255.255.0 |
 
 La aplicación convierte las direcciones respetando el orden de bytes del equipo. Los enteros hexadecimales se muestran en decimal y vuelven a codificarse al guardar. Las máscaras de grabación, capturas, información, matriz, recorrido y salida de alarma permiten seleccionar posiciones por canal/salida. No se presupone que existan 32 canales: el mapa del protocolo tiene 32 posiciones y únicamente se aplican las disponibles en el hardware.

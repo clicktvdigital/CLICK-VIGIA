@@ -36,8 +36,8 @@ android {
         applicationId = "com.clicktvdigital.vigia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 47
-        versionName = "1.1.15-es.1"
+        versionCode = 48
+        versionName = "1.1.16-es.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -53,6 +53,42 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Cuatro perfiles de APK. Todos comparten applicationId y firma: se instalan
+    // como actualización unos de otros (adb install -r) y conservan los datos.
+    // Solo cambian la ABI nativa incluida y los ajustes por defecto de la interfaz.
+    flavorDimensions += "perfil"
+    productFlavors {
+        create("tvFhd") {
+            dimension = "perfil"
+            ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"tv-fhd\"")
+            buildConfigField("boolean", "PROFILE_TV", "true")
+            buildConfigField("boolean", "PROFILE_LITE", "false")
+        }
+        create("tvboxHd") {
+            dimension = "perfil"
+            ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"tvbox-hd\"")
+            buildConfigField("boolean", "PROFILE_TV", "true")
+            buildConfigField("boolean", "PROFILE_LITE", "true")
+        }
+        create("phoneArm64") {
+            dimension = "perfil"
+            isDefault = true
+            ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"phone-arm64-v8a\"")
+            buildConfigField("boolean", "PROFILE_TV", "false")
+            buildConfigField("boolean", "PROFILE_LITE", "false")
+        }
+        create("phoneArmv7") {
+            dimension = "perfil"
+            ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"phone-armeabi-v7a\"")
+            buildConfigField("boolean", "PROFILE_TV", "false")
+            buildConfigField("boolean", "PROFILE_LITE", "true")
+        }
     }
 
     signingConfigs {

@@ -23,8 +23,22 @@ data class DiscoveryBeacon(
     val tcpPort: Int,
     val udpPort: Int,
     val version: String,
+    /** RTSP port confirmed by an `OPTIONS` reply during the LAN scan; 0 when not probed/closed. */
+    val rtspPort: Int = 0,
+    /** HTTP port that answered an ONVIF SOAP request (or WS-Discovery); 0 when unknown. */
+    val onvifPort: Int = 0,
+    /** True when the host speaks NETIP/Sofia (DVRIP) -- the only family with full control today. */
+    val netip: Boolean = true,
 ) {
     val identityKey: String get() = mac.ifBlank { serialNumber }.ifBlank { hostIp }
+
+    /** Human-readable protocol list for the discovered-camera card. */
+    val serviceLabels: List<String>
+        get() = buildList {
+            if (netip) add("NETIP ${tcpPort.takeIf { it > 0 } ?: 34567}")
+            if (rtspPort > 0) add("RTSP $rtspPort")
+            if (onvifPort > 0) add("ONVIF $onvifPort")
+        }
 }
 
 @Serializable

@@ -235,6 +235,7 @@ class RtspStreamManager(context: Context) {
         val channel: Int,
         val mainStream: Boolean,
         val preferFactoryRtspAccount: Boolean,
+        val tryGenericPaths: Boolean = false,
     )
 
     private var attempts: List<Attempt> = emptyList()
@@ -282,6 +283,7 @@ class RtspStreamManager(context: Context) {
             channel = s.channel,
             mainStream = main,
             preferFactoryRtspAccount = s.preferFactoryRtspAccount,
+            tryGenericPaths = s.tryGenericPaths,
         )
     }
 
@@ -295,29 +297,15 @@ class RtspStreamManager(context: Context) {
         channel: Int,
         mainStream: Boolean = true,
         preferFactoryRtspAccount: Boolean = false,
+        tryGenericPaths: Boolean = false,
     ) {
         if (released) return
         cancelReconnect()
         reconnectAttempt = 0
-        session = SessionParams(host, port, username, password, channel, mainStream, preferFactoryRtspAccount)
+        val params = SessionParams(host, port, username, password, channel, mainStream, preferFactoryRtspAccount, tryGenericPaths)
+        session = params
         _mainStream.value = mainStream
-        val creds = credentialOrder(username, password, preferFactoryRtspAccount)
-        val streamOrder = if (mainStream) listOf(true, false) else listOf(false)
-        attempts = buildList {
-            for (forceTcp in listOf(true, false)) {
-                for (useMain in streamOrder) {
-                    for ((user, pass) in creds) {
-                        add(
-                            Attempt(
-                                url = RtspUrlBuilder.build(host, port, user, pass, channel, useMain),
-                                forceTcp = forceTcp,
-                                mainStream = useMain,
-                            ),
-                        )
-                    }
-                }
-            }
-        }.distinctBy { it.url to it.forceTcp }
+        attempts = buildAttempts(params)
         attemptIndex = 0
         playAttempt(attempts.firstOrNull() ?: return)
     }
@@ -335,7 +323,42 @@ class RtspStreamManager(context: Context) {
             channel = s.channel,
             mainStream = s.mainStream,
             preferFactoryRtspAccount = s.preferFactoryRtspAccount,
+            tryGenericPaths = s.tryGenericPaths,
         )
+    }
+
+    /**
+     * Vendor (Xiongmai/NETIP) URLs first, exactly as before. Cameras found by the
+     * LAN scan WITHOUT NETIP also get the common generic RTSP paths (standard
+     * `user:pass@` form), TCP only, so a non-Xiongmai camera can still play
+     * without lengthening the cascade for the existing NETIP cameras.
+     */
+    private fun buildAttempts(s: SessionParams): List<Attempt> {
+        val creds = credentialOrder(s.username, s.password, s.preferFactoryRtspAccount)
+        val streamOrder = if (s.mainStream) listOf(true, false) else listOf(false)
+        return buildList {
+            for (forceTcp in listOf(true, false)) {
+                for (useMain in streamOrder) {
+                    for ((user, pass) in creds) {
+                        add(
+                            Attempt(
+                                url = RtspUrlBuilder.build(s.host, s.port, user, pass, s.channel, useMain),
+                                forceTcp = forceTcp,
+                                mainStream = useMain,
+                            ),
+                        )
+                    }
+                }
+            }
+            if (s.tryGenericPaths) {
+                val (user, pass) = creds.first()
+                for (useMain in streamOrder) {
+                    RtspUrlBuilder.genericCandidates(s.host, s.port, user, pass, s.channel, useMain).forEach { url ->
+                        add(Attempt(url = url, forceTcp = true, mainStream = useMain))
+                    }
+                }
+            }
+        }.distinctBy { it.url to it.forceTcp }
     }
 
     private fun credentialOrder(
@@ -435,23 +458,7 @@ class RtspStreamManager(context: Context) {
             if (released) return@Runnable
             reconnectAttempt = nextAttempt
             _state.value = RtspPlayerState.Reconnecting
-            val creds = credentialOrder(s.username, s.password, s.preferFactoryRtspAccount)
-            val streamOrder = if (s.mainStream) listOf(true, false) else listOf(false)
-            attempts = buildList {
-                for (forceTcp in listOf(true, false)) {
-                    for (useMain in streamOrder) {
-                        for ((user, pass) in creds) {
-                            add(
-                                Attempt(
-                                    url = RtspUrlBuilder.build(s.host, s.port, user, pass, s.channel, useMain),
-                                    forceTcp = forceTcp,
-                                    mainStream = useMain,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }.distinctBy { it.url to it.forceTcp }
+            attempts = buildAttempts(s)
             attemptIndex = 0
             playAttempt(attempts.firstOrNull() ?: return@Runnable)
         }

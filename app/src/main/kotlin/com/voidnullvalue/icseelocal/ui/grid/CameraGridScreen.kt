@@ -4,6 +4,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -165,7 +169,11 @@ private fun CameraGridTile(
     onMoveDown: () -> Unit,
     playerContent: (@Composable () -> Unit)?,
 ) {
+    // D-pad (Android TV / TV Box): moving onto a tile plays it; OK on the
+    // playing tile opens full-screen live. Touch keeps tap = play, double tap = open.
+    var keyFocused by remember { mutableStateOf(false) }
     val borderColor = when {
+        keyFocused -> Color.White
         focused -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.outlineVariant
     }
@@ -173,11 +181,15 @@ private fun CameraGridTile(
         Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
+            .onFocusChanged { state ->
+                keyFocused = state.isFocused
+                if (state.isFocused && !focused) onFocus()
+            }
             .clip(MaterialTheme.shapes.medium)
-            .border(if (focused) 2.dp else 1.dp, borderColor, MaterialTheme.shapes.medium)
+            .border(if (keyFocused) 4.dp else if (focused) 2.dp else 1.dp, borderColor, MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .combinedClickable(
-                onClick = onFocus,
+                onClick = { if (focused) onOpen() else onFocus() },
                 onDoubleClick = onOpen,
             ),
     ) {
@@ -196,7 +208,7 @@ private fun CameraGridTile(
                     modifier = Modifier.size(28.dp),
                 )
                 Text(
-                    "Toca para ver en vivo",
+                    "Toca u OK para ver en vivo",
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     fontSize = 11.sp,
                 )

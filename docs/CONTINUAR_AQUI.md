@@ -94,7 +94,7 @@ Objetivo: convertir CLICK VIGÍA en una plataforma multiprotocolo capaz de detec
 Cámara V380 Pro de prueba:
 
 - Nombre: Casa.
-- IP LAN observada: `192.168.100.170`.
+- IP LAN observada: `<IP-LAN-de-la-cámara>`.
 - Servicio propietario: TCP `8800`.
 - RTSP `554`: cerrado en esta cámara.
 - Hardware: `HsAkQQVL`.
@@ -155,3 +155,33 @@ No repetir compilación local. La próxima validación debe realizarse mediante 
 5. Push exclusivamente a `github-propio`.
 6. Esperar GitHub Actions.
 7. Si CI pasa, continuar con el backend V380 sin romper ICSee.
+
+## Estado al 25 de noviembre de 2026 — versión 1.1.16-es.1 (versionCode 48)
+
+Cambios de esta etapa (rama `clicktv-desarrollo`):
+
+- Identidad visible: título principal «Alerta Click Vigía — Control Local de Cámaras IP».
+  Se conservan internos técnicos (namespace `com.voidnullvalue.icseelocal`, carpeta de medios
+  `iCSeeLocalControl` para no ocultar grabaciones ya guardadas).
+- Escáner LAN automático `discovery/LanCameraScanner.kt`: aviso NETIP UDP 34569, WS-Discovery ONVIF
+  3702, y barrido de 34567 (negociación 1010 sin login), 554 (`OPTIONS`), 80/8080/8899 (SOAP ONVIF).
+  Solo IPv4; ninguna sonda autentica.
+- Escaneo ampliado IPv4 (subredes habituales, 34567+554), entrada directa de IPv4/URL y normalización
+  de la dirección a IPv4 limpia al guardar/probar (`LanCameraScanner.cleanHost`).
+- Cámaras sin NETIP: `CameraDescriptor.genericRtspPaths` activa rutas RTSP genéricas
+  (`RtspUrlBuilder.genericCandidates`) solo para ellas; las NETIP siguen con su cascada original.
+- Android TV / TV Box: `LEANBACK_LAUNCHER`, banner `drawable/tv_banner.xml` (reutiliza el icono
+  oficial; mipmap sin tocar), `uses-feature` no obligatorios, anillo de foco D-pad
+  (`ui/components/TvFocus.kt`), cuadrícula con foco = reproducir y OK = abrir, vivo a pantalla completa en TV.
+- 4 perfiles (`productFlavors`, dimensión `perfil`): `tvFhd`, `tvboxHd` (armeabi-v7a), `phoneArm64`
+  (arm64-v8a, predeterminado), `phoneArmv7` (armeabi-v7a). Mismo applicationId y firma.
+  CI publica `clickvigia-*.apk` + `SHA256SUMS.txt` en el artefacto `click-vigia-release-apk`.
+- CI ejecuta ahora pruebas unitarias (`testPhoneArm64DebugUnitTest`).
+- Limpieza para publicación: fuera `.kotlin/errors/*.log`, IPs de la red doméstica en documentación
+  sustituidas por ejemplos, `.gitignore` con `graphify-out/`, `.kotlin/`, `*.bak`.
+- README nuevo en español; el README técnico original pasa a `docs/UPSTREAM_README.md`.
+
+Pendiente:
+- Probar en el celular y en el TV el APK firmado de CI (perfil phoneArm64 y tvFhd).
+- Android 5.1 (API 22) para TV Box no está soportado: minSdk 26.
+- El historial de git contiene IPs privadas de la red doméstica en commits anteriores (bajo riesgo).
