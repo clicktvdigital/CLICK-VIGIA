@@ -2,7 +2,6 @@ package com.voidnullvalue.icseelocal.ui.components
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +12,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+
+/** Neon cyan focus ring for TV remotes: high contrast on the dark UI, never purple. */
+val NeonFocus = androidx.compose.ui.graphics.Color(0xFF00F5FF)
 
 /**
  * Visible D-pad focus for Android TV / TV Box remotes (and keyboards on phones):
@@ -25,7 +27,7 @@ import androidx.compose.ui.unit.dp
  */
 fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(18.dp)): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val ring = MaterialTheme.colorScheme.primary
+    val ring = NeonFocus
     this
         .onFocusChanged { focused = it.hasFocus }
         .graphicsLayer {

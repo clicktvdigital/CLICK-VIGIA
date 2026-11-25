@@ -106,6 +106,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -116,9 +117,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -353,6 +354,13 @@ fun LiveControlScreen(
     var fullscreen by remember { mutableStateOf(tvDevice) }
     var fsChromeVisible by remember { mutableStateOf(true) }
     val tvVideoFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var tvMode by remember { mutableStateOf(TvRemoteMode.PTZ) }
+    var tvHintVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(tvMode, fullscreen) {
+        tvHintVisible = true
+        kotlinx.coroutines.delay(3000)
+        tvHintVisible = false
+    }
     LaunchedEffect(fullscreen, tvDevice) {
         if (fullscreen && tvDevice) runCatching { tvVideoFocus.requestFocus() }
     }
@@ -559,7 +567,69 @@ fun LiveControlScreen(
                         Modifier
                             .focusRequester(tvVideoFocus)
                             .focusable()
-                            .onPreviewKeyEvent { ev -> handleTvRemoteKey(ev, fsChromeVisible, viewModel, onShowChrome = { fsChromeVisible = true }) }
+                            .onPreviewKeyEvent { ev ->
+                                if (fsChromeVisible) return@onPreviewKeyEvent false
+                                val native = ev.nativeKeyEvent
+                                val down = ev.type == KeyEventType.KeyDown
+                                val up = ev.type == KeyEventType.KeyUp
+                                val step = viewportSize.width.coerceAtLeast(1) * 0.08f
+                                when (native.keyCode) {
+                                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                                    android.view.KeyEvent.KEYCODE_ENTER,
+                                    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                        if (up) {
+                                            val next = TvRemoteMode.entries.getOrNull(tvMode.ordinal + 1)
+                                            if (next == null) {
+                                                tvMode = TvRemoteMode.PTZ
+                                                fsChromeVisible = true
+                                            } else {
+                                                tvMode = next
+                                            }
+                                        }
+                                        true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_CHANNEL_UP,
+                                    android.view.KeyEvent.KEYCODE_ZOOM_IN -> { if (down) bumpZoom(1.25f); true }
+                                    android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
+                                    android.view.KeyEvent.KEYCODE_ZOOM_OUT -> { if (down) bumpZoom(0.8f); true }
+                                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> { if (up) viewModel.reconnectRtsp(); true }
+                                    android.view.KeyEvent.KEYCODE_DPAD_UP,
+                                    android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+                                    android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        val k = native.keyCode
+                                        when (tvMode) {
+                                            TvRemoteMode.PTZ -> {
+                                                val cmd = when (k) {
+                                                    android.view.KeyEvent.KEYCODE_DPAD_UP -> PtzCommand.DIRECTION_UP
+                                                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> PtzCommand.DIRECTION_DOWN
+                                                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> PtzCommand.DIRECTION_LEFT
+                                                    else -> PtzCommand.DIRECTION_RIGHT
+                                                }
+                                                if (down && native.repeatCount == 0) viewModel.onPtzDown(cmd)
+                                                if (up) viewModel.onPtzUp()
+                                            }
+                                            TvRemoteMode.ZOOM -> if (down) {
+                                                val zoomIn = k == android.view.KeyEvent.KEYCODE_DPAD_UP || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                                                bumpZoom(if (zoomIn) 1.15f else 1f / 1.15f)
+                                            }
+                                            TvRemoteMode.FRAME -> if (down) {
+                                                // Arrow = look further that way, so the image moves the opposite way.
+                                                val delta = when (k) {
+                                                    android.view.KeyEvent.KEYCODE_DPAD_UP -> Offset(0f, step)
+                                                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> Offset(0f, -step)
+                                                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> Offset(step, 0f)
+                                                    else -> Offset(-step, 0f)
+                                                }
+                                                offset = clampPan(offset + delta, scale)
+                                            }
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
                     } else {
                         Modifier
                     },
@@ -796,6 +866,21 @@ fun LiveControlScreen(
                     )
                 }
             }
+            if (fullscreen && tvDevice && !fsChromeVisible && tvHintVisible) {
+                Text(
+                    "Mando: ${tvMode.label} · ${tvMode.hint}" +
+                        if (scale > 1.01f) " · Zoom ${"%.1f".format(scale)}×" else "",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xCC000000))
+                        .border(2.dp, com.voidnullvalue.icseelocal.ui.components.NeonFocus, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         }
 
         if (!fullscreen) {
@@ -1008,6 +1093,7 @@ private fun DvrQualityChip(
         fontSize = 11.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         modifier = Modifier
+            .tvFocusRing(RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (selected) Color(0xCC00695C)
@@ -1425,6 +1511,7 @@ private fun CompactPresets(
                             Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
+                                .tvFocusRing(RoundedCornerShape(12.dp))
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFF1A1F26))
                                 .combinedClickable(
@@ -1677,6 +1764,7 @@ private fun RecordingDayChip(label: String, count: Int, selected: Boolean, onCli
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
     Row(
         Modifier
+            .tvFocusRing(RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
             .clickable(onClick = onClick)
@@ -2254,35 +2342,9 @@ private fun NumberSpinnerField(value: Int, range: IntRange, onChange: (Int) -> U
     )
 }
 
-/**
- * Remote control on the full-screen TV live view, while the on-screen controls are
- * hidden: arrows drive PTZ (hold = continuous move, release = stop; cameras without
- * PTZ simply ignore it), OK/ENTER shows the controls. BACK is left to the screen's
- * BackHandler (exit full screen, then the list).
- */
-private fun handleTvRemoteKey(
-    event: KeyEvent,
-    chromeVisible: Boolean,
-    viewModel: LiveControlViewModel,
-    onShowChrome: () -> Unit,
-): Boolean {
-    if (chromeVisible) return false
-    val native = event.nativeKeyEvent
-    val command = when (native.keyCode) {
-        android.view.KeyEvent.KEYCODE_DPAD_UP -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_UP
-        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_DOWN
-        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_LEFT
-        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> com.voidnullvalue.icseelocal.ptz.PtzCommand.DIRECTION_RIGHT
-        android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
-        android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-            if (event.type == KeyEventType.KeyUp) onShowChrome()
-            return true
-        }
-        else -> return false
-    }
-    when (event.type) {
-        KeyEventType.KeyDown -> if (native.repeatCount == 0) viewModel.onPtzDown(command)
-        KeyEventType.KeyUp -> viewModel.onPtzUp()
-    }
-    return true
+/** What the remote's arrows do on the full-screen TV live view. OK cycles through them. */
+private enum class TvRemoteMode(val label: String, val hint: String) {
+    PTZ("Mover cámara (PTZ)", "▲▼◀▶ mueven · OK: Zoom"),
+    ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre"),
+    FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles"),
 }

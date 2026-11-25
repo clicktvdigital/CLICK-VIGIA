@@ -141,13 +141,19 @@ micrófono, cámara ni Bluetooth.
 |---|---|
 | ▲ ▼ ◀ ▶ | Mueve el foco; el elemento enfocado se resalta con un borde de color y se agranda ligeramente. |
 | OK | Abre la cámara, pulsa el botón o, en la cuadrícula, abre en pantalla completa la cámara que se está reproduciendo. |
-| ▲ ▼ ◀ ▶ en vivo a pantalla completa | Mueven la cámara (PTZ): mantener pulsado = movimiento continuo, soltar = parar. |
-| OK en vivo a pantalla completa | Muestra los controles (reconectar, calidad FHD/HD, audio, PTZ, presets, grabar). |
+| OK en vivo a pantalla completa | Cambia de modo: **PTZ → Zoom → Encuadre → Controles**. Un aviso con borde neón indica el modo activo. |
+| ▲ ▼ ◀ ▶ en modo PTZ | Mueven la cámara: mantener pulsado = movimiento continuo, soltar = parar. |
+| ▲ ▶ / ▼ ◀ en modo Zoom | Acercar / alejar (zoom digital hasta 5×). CH+ / CH− también hacen zoom en cualquier modo. |
+| ▲ ▼ ◀ ▶ en modo Encuadre | Desplazan la imagen ampliada. |
+| Controles | Reconectar, calidad FHD/HD, audio, presets, grabar, ajustes. El pad PTZ en pantalla también responde: enfoca una flecha y mantén OK. |
+| ▶❚❚ (si el mando lo tiene) | Reconectar el vídeo. |
 | ATRÁS | En vivo: sale de pantalla completa a los controles; otra vez, vuelve a la lista. |
 
 - En la **cuadrícula**, al mover el foco sobre una cámara empieza a reproducirse; OK la abre a
   pantalla completa.
 - En el televisor, la vista en vivo se abre directamente **a pantalla completa**.
+- El foco es un **anillo neón cian** (sin rellenos morados de Material). La interfaz está en dp, así
+  que escala igual en Full HD 1920×1080 (TV, 320 dpi) y en HD 1280×720 (TV Box): ~960×540 dp.
 - Instalación: `adb connect <ip-del-tv>:5555` y `adb install -r clickvigia-tv-fhd-armeabi-v7a.apk`
   (o el de TV Box).
 

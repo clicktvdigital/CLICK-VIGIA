@@ -187,3 +187,7 @@ Pendiente:
 - El historial de git contiene IPs privadas de la red doméstica en commits anteriores (bajo riesgo).
 - Vivo en TV a pantalla completa: flechas del control = PTZ (mantener/soltar), OK = mostrar controles.
 - Regla: nunca modificar la IP estática de la cámara; el escaneo es de solo lectura.
+- Mando en vivo a pantalla completa (TV): OK cicla PTZ → Zoom → Encuadre → Controles; CH+/CH− zoom;
+  PLAY/PAUSE reconecta. Botones del pad PTZ enfocables (mantener OK = mover). Foco neón `NeonFocus`
+  (#00F5FF). Tema con roles terciarios/inversos explícitos para evitar el morado base de Material 3.
+- TV de pruebas: 1920×1080, 320 dpi (≈960×540 dp), solo armeabi-v7a.

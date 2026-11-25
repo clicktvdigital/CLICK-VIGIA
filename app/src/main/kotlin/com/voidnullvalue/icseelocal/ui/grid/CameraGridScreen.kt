@@ -173,7 +173,7 @@ private fun CameraGridTile(
     // playing tile opens full-screen live. Touch keeps tap = play, double tap = open.
     var keyFocused by remember { mutableStateOf(false) }
     val borderColor = when {
-        keyFocused -> Color.White
+        keyFocused -> com.voidnullvalue.icseelocal.ui.components.NeonFocus
         focused -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.outlineVariant
     }
