@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.PaddingValues
 import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -127,6 +129,8 @@ fun PlaybackBrowserScreen(
         all.filter { it.dayKey == selectedDay }.sortedByDescending { it.endTime.ifBlank { it.beginTime } }
     }
 
+    // Box: the DVR player below overlays this screen in the same window (see DirectDvrPlaybackDialog).
+    Box(Modifier.fillMaxSize()) {
     com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Grabaciones", onBack = onBack) { padding ->
         // One scrolling list for the whole screen: the header (day picker, chips,
         // timeline) scrolls away with the clips, so on short screens (TV landscape,
@@ -329,7 +333,10 @@ fun PlaybackBrowserScreen(
             onDismiss = {
                 viewModel.stopDirectDvrPlayback(close = true)
             },
+            speed = state.dvrPlaybackSpeed,
+            onSpeed = viewModel::setDvrPlaybackSpeed,
         )
+    }
     }
 }
 
@@ -409,18 +416,30 @@ private fun DirectDvrPlaybackDialog(
     onSurfaceReady: (android.view.Surface) -> Unit,
     onSurfaceDestroyed: () -> Unit,
     onDismiss: () -> Unit,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
 ) {
     val playbackOrientation = rememberPlaybackOrientationControl()
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-        ),
-    ) {
+    // Full-screen layer in the SAME window as the screen, like Grabaciones. A SurfaceView
+    // inside a Dialog window rendered behind that window: the clip played but the
+    // screen stayed black (phone and TV). BACK closes it.
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val firstSpeedFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(200)
+        runCatching { firstSpeedFocus.requestFocus() }
+    }
+    run {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(Color.Black)
+                // Swallow touches so they never reach the list underneath.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                },
         ) {
             // DVR uses a SurfaceView (not PlayerView), so fit to the REAL frame
             // aspect ratio without stretching 4:3/16:9 footage on wide phones.
@@ -500,6 +519,38 @@ private fun DirectDvrPlaybackDialog(
                     contentDescription = "Cerrar DVR",
                     tint = Color.White,
                 )
+            }
+
+            // Playback speed, same steps as Grabaciones: 0,5x slow motion · 1x · 2x · 4x.
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(0.5f, 1f, 2f, 4f).forEachIndexed { i, step ->
+                    val selected = speed == step
+                    Box(
+                        Modifier
+                            .then(if (i == 0) Modifier.focusRequester(firstSpeedFocus) else Modifier)
+                            .tvFocusRing(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) Color(0xFF2EE6C5) else Color(0x33FFFFFF))
+                            .clickable { onSpeed(step) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            dvrSpeedLabel(step),
+                            color = if (selected) Color(0xFF04231C) else Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
     }

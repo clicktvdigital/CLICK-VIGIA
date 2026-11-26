@@ -1385,7 +1385,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     SdPlaybackState.Idle -> "Detenido"
                     SdPlaybackState.Buffering -> "Abriendo grabación…"
                     is SdPlaybackState.Playing ->
-                        "Reproduciendo · ${_state.value.dvrPlaybackSpeed.toInt()}x"
+                        "Reproduciendo · ${dvrSpeedLabel(_state.value.dvrPlaybackSpeed)}"
                     is SdPlaybackState.Error -> playback.message
                 }
                 _state.value = _state.value.copy(
@@ -1459,6 +1459,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val normalized = when {
             speed >= 3f -> 4f
             speed >= 1.5f -> 2f
+            speed <= 0.75f -> 0.5f
             else -> 1f
         }
         _state.value = _state.value.copy(dvrPlaybackSpeed = normalized)
@@ -2269,3 +2270,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         releaseSession()
     }
 }
+
+/** "0,5x" (cámara lenta), "1x", "2x", "4x" — shared by Grabaciones and Calendario. */
+internal fun dvrSpeedLabel(speed: Float): String =
+    if (speed < 1f) "0,5x" else "${speed.toInt()}x"

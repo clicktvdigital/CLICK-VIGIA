@@ -864,9 +864,9 @@ fun LiveControlScreen(
                                 selected = dmState.dvrPlaybackStreamType == 1,
                                 onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(1) },
                             )
-                            listOf(1f, 2f, 4f).forEach { speed ->
+                            listOf(0.5f, 1f, 2f, 4f).forEach { speed ->
                                 DvrQualityChip(
-                                    label = "${speed.toInt()}x",
+                                    label = com.voidnullvalue.icseelocal.ui.devicemanagement.dvrSpeedLabel(speed),
                                     selected = dmState.dvrPlaybackSpeed == speed,
                                     onClick = { deviceManagementViewModel.setDvrPlaybackSpeed(speed) },
                                 )
