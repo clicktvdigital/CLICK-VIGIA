@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -91,6 +92,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -382,6 +384,7 @@ fun LiveControlScreen(
         if (fullscreen && tvDevice) runCatching { tvVideoFocus.requestFocus() }
     }
     var menuOpen by remember { mutableStateOf(false) }
+    var sendToScreenOpen by remember { mutableStateOf(false) }
     var bottomTab by remember { mutableStateOf(LiveBottomTab.Controls) }
     // Digital zoom (view transform — not PTZ optical zoom).
     var scale by remember { mutableFloatStateOf(1f) }
@@ -572,23 +575,20 @@ fun LiveControlScreen(
                         modifier = Modifier.clickable { showTrafficDetails = true },
                     )
                 }
-                Box {
-                    // Phone: send this camera to a TV running Click Vigía and use the phone as remote.
-                    if (!tvDevice) {
-                        var sendOpen by remember { mutableStateOf(false) }
-                        IconButton(onClick = { sendOpen = true }, enabled = camera != null) {
-                            Icon(Icons.Default.Cast, "Enviar a pantalla", tint = Color.White)
-                        }
-                        val cam = camera
-                        if (sendOpen && cam != null) {
-                            SendToScreenDialog(
-                                cameraHost = cam.host,
-                                cameraChannel = cam.channel,
-                                cameraName = cam.displayName,
-                                onDismiss = { sendOpen = false },
-                            )
-                        }
+                // Phone: «Enviar a pantalla» lives in the controls panel (labelled, next to
+                // «Hablar»); the dialog is hosted here so it survives tab changes.
+                if (!tvDevice) {
+                    val cam = camera
+                    if (sendToScreenOpen && cam != null) {
+                        SendToScreenDialog(
+                            cameraHost = cam.host,
+                            cameraChannel = cam.channel,
+                            cameraName = cam.displayName,
+                            onDismiss = { sendToScreenOpen = false },
+                        )
                     }
+                }
+                Box {
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Default.MoreVert, "Más opciones", tint = Color.White)
                     }
@@ -1092,6 +1092,7 @@ fun LiveControlScreen(
                         onGotoPreset = viewModel::gotoPreset,
                         onSavePreset = viewModel::setPreset,
                         onOpenAvTalk = onOpenAvTalk,
+                        onSendToScreen = if (!tvDevice && camera != null) ({ sendToScreenOpen = true }) else null,
                         onTalkPress = {
                             if (!hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             else viewModel.startTalk()
@@ -1354,7 +1355,7 @@ private fun HoldToTalkButton(
         Icon(Icons.Default.Mic, null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            if (talking) "Hablando…" else "Mantén y habla",
+            if (talking) "Hablando…" else "Hablar",
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -1386,6 +1387,7 @@ private fun ControlsPanel(
     onGotoPreset: (Int) -> Unit,
     onSavePreset: (Int) -> Unit,
     onOpenAvTalk: (() -> Unit)?,
+    onSendToScreen: (() -> Unit)?,
     onTalkPress: () -> Unit,
     onTalkRelease: () -> Unit,
     onSpeed: (Int) -> Unit,
@@ -1470,19 +1472,6 @@ private fun ControlsPanel(
                             Modifier.widthIn(max = 220.dp).fillMaxWidth(),
                         )
                     }
-                    // Only where there is a microphone (most TVs/TV Boxes have none).
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    val hasMic = remember {
-                        ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE)
-                    }
-                    if (hasMic) {
-                        HoldToTalkButton(
-                            talking = talking,
-                            hasMicPermission = hasMicPermission,
-                            onTalkPress = onTalkPress,
-                            onTalkRelease = onTalkRelease,
-                        )
-                    }
                 }
                 CompactPresets(
                     thumbs = presetThumbs,
@@ -1494,6 +1483,51 @@ private fun ControlsPanel(
                         .weight(1f)
                         .fillMaxHeight(),
                 )
+            }
+
+            // Talk + send-to-screen share one balanced row under the pad (full width,
+            // half each), so neither label gets cut on narrow phones.
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            // Only where there is a microphone (most TVs/TV Boxes have none).
+            val hasMic = remember {
+                ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE)
+            }
+            if (hasMic || onSendToScreen != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasMic) {
+                        HoldToTalkButton(
+                            talking = talking,
+                            hasMicPermission = hasMicPermission,
+                            onTalkPress = onTalkPress,
+                            onTalkRelease = onTalkRelease,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onSendToScreen != null) {
+                        FilledTonalButton(
+                            onClick = onSendToScreen,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .tvFocusRing(RoundedCornerShape(22.dp)),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(Icons.Default.Cast, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Enviar a pantalla",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
 
             // Keep the slider away from the gesture bar and out of the way of
