@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.PaddingValues
+import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -126,150 +128,154 @@ fun PlaybackBrowserScreen(
     }
 
     com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Grabaciones", onBack = onBack) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Button(onClick = { viewModel.loadAllRecordings() }, enabled = !state.recordingsQuerying) {
-                    Text(if (state.recordingsQuerying) "Cargando…" else "Actualizar")
-                }
-                OutlinedButton(onClick = { viewModel.setCameraClock() }, enabled = !state.busy) {
-                    Text("Ajustar hora")
-                }
-            }
-            state.deviceTime?.let {
-                Text(
-                    "Hora de la cámara: $it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            state.statusMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
-            }
-            state.errorMessage?.let {
-                Text("Error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
-            }
+        // One scrolling list for the whole screen: the header (day picker, chips,
+        // timeline) scrolls away with the clips, so on short screens (TV landscape,
+        // small phones) every recording stays reachable by touch or D-pad.
+        val visibleClips = if (showEventPhotos) dayClips.filter { it.hasActivity } else dayClips
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "header") {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        Button(onClick = { viewModel.loadAllRecordings() }, enabled = !state.recordingsQuerying) {
+                            Text(if (state.recordingsQuerying) "Cargando…" else "Actualizar")
+                        }
+                        OutlinedButton(onClick = { viewModel.setCameraClock() }, enabled = !state.busy) {
+                            Text("Ajustar hora")
+                        }
+                    }
+                    state.deviceTime?.let {
+                        Text(
+                            "Hora de la cámara: $it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    state.statusMessage?.let {
+                        Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    state.errorMessage?.let {
+                        Text("Error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+                    }
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                IconButton(onClick = viewModel::previousRecordingDay) {
-                    Icon(Icons.Default.West, "Día anterior")
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(recordingDayLabelLong(selectedDay), fontWeight = FontWeight.SemiBold)
-                    Text(selectedDay, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = viewModel::nextRecordingDay, enabled = canGoNext) {
-                    Icon(Icons.Default.East, "Día siguiente")
-                }
-                OutlinedButton(onClick = viewModel::todayRecordingDay) { Text("Hoy") }
-            }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(onClick = viewModel::previousRecordingDay) {
+                            Icon(Icons.Default.West, "Día anterior")
+                        }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(recordingDayLabelLong(selectedDay), fontWeight = FontWeight.SemiBold)
+                            Text(selectedDay, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = viewModel::nextRecordingDay, enabled = canGoNext) {
+                            Icon(Icons.Default.East, "Día siguiente")
+                        }
+                        OutlinedButton(onClick = viewModel::todayRecordingDay) { Text("Hoy") }
+                    }
 
-            if (state.recordingsQuerying) {
-                Row(
-                    Modifier.padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text("Consultando $selectedDay…", style = MaterialTheme.typography.bodySmall)
-                }
-            }
+                    if (state.recordingsQuerying) {
+                        Row(
+                            Modifier.padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text("Consultando $selectedDay…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
 
-            if (!state.recordingsQuerying && dayClips.isEmpty()) {
-                Text(
-                    "No hay grabaciones para este día. Usa ← o → para consultar otro día.",
-                    modifier = Modifier.padding(top = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                    if (!state.recordingsQuerying && dayClips.isEmpty()) {
+                        Text(
+                            "No hay grabaciones para este día. Usa ← o → para consultar otro día.",
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
-            Text(
-                "Días con grabaciones cargadas",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-            )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                dayKeys.forEach { day ->
-                    val count = all.count { it.dayKey == day }
-                    DayChip(
-                        day = day,
-                        count = count,
-                        selected = day == selectedDay,
-                        onClick = { viewModel.selectRecordingDay(day) },
-                    )
-                }
-            }
-
-            Text(
-                "Línea de tiempo · $selectedDay · ${dayClips.size} grabación(es)",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
-            )
-
-            if (dayClips.isNotEmpty()) {
-                RecordingDayTimeline(
-                    day = selectedDay,
-                    clips = dayClips,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    onClipClick = viewModel::playClip,
-                    onTimeSelected = viewModel::selectPlaybackTime,
-                )
-
-                state.dvrSelectedTime?.let { selected ->
-                    val resolved = state.dvrSelectedClip
                     Text(
-                        if (resolved != null)
-                            "DVR: $selected · ${timeOnly(resolved.beginTime)} → ${timeOnly(resolved.endTime)}"
-                        else
-                            "DVR: $selected · sin grabación",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
+                        "Días con grabaciones cargadas",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
                     )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        dayKeys.forEach { day ->
+                            val count = all.count { it.dayKey == day }
+                            DayChip(
+                                day = day,
+                                count = count,
+                                selected = day == selectedDay,
+                                onClick = { viewModel.selectRecordingDay(day) },
+                            )
+                        }
+                    }
+
+                    Text(
+                        "Línea de tiempo · $selectedDay · ${dayClips.size} grabación(es)",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+                    )
+
+                    if (dayClips.isNotEmpty()) {
+                        RecordingDayTimeline(
+                            day = selectedDay,
+                            clips = dayClips,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            onClipClick = viewModel::playClip,
+                            onTimeSelected = viewModel::selectPlaybackTime,
+                        )
+
+                        state.dvrSelectedTime?.let { selected ->
+                            val resolved = state.dvrSelectedClip
+                            Text(
+                                if (resolved != null)
+                                    "DVR: $selected · ${timeOnly(resolved.beginTime)} → ${timeOnly(resolved.endTime)}"
+                                else
+                                    "DVR: $selected · sin grabación",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (showEventPhotos) OutlinedButton(onClick = { showEventPhotos = false }) { Text("Videos") }
+                        else Button(onClick = { showEventPhotos = false }) { Text("Videos") }
+                        if (showEventPhotos) Button(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
+                        else OutlinedButton(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
+                    }
+                    if (showEventPhotos) {
+                        Text(
+                            "Toca un evento para ver su imagen y comprobar la calidad antes de guardar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 7.dp),
+                        )
+                    }
                 }
             }
-
-            Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (showEventPhotos) OutlinedButton(onClick = { showEventPhotos = false }) { Text("Videos") }
-                else Button(onClick = { showEventPhotos = false }) { Text("Videos") }
-                if (showEventPhotos) Button(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
-                else OutlinedButton(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
-            }
-            if (showEventPhotos) {
-                Text(
-                    "Toca un evento para ver su imagen y comprobar la calidad antes de guardar.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 7.dp),
-                )
-            }
-            val visibleClips = if (showEventPhotos) dayClips.filter { it.hasActivity } else dayClips
-            LazyColumn(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 12.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
                 items(visibleClips, key = { it.fileName + it.beginTime }) { clip ->
                     ClipRow(
                         clip = clip,
@@ -282,7 +288,6 @@ fun PlaybackBrowserScreen(
                         onPhoto = { viewModel.openEventPhoto(clip) },
                     )
                 }
-            }
         }
     }
 
@@ -515,6 +520,7 @@ private fun DayChip(day: String, count: Int, selected: Boolean, onClick: () -> U
     val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     Column(
         Modifier
+            .tvFocusRing(RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .then(
@@ -544,6 +550,7 @@ private fun ClipRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing(RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(enabled = !busy || downloading, onClick = onPlay),
