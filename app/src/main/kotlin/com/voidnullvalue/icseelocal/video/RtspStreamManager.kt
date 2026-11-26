@@ -1,5 +1,7 @@
 package com.voidnullvalue.icseelocal.video
 
+import com.voidnullvalue.icseelocal.BuildConfig
+
 import android.content.Context
 import android.net.Uri
 import android.net.TrafficStats
@@ -129,7 +131,9 @@ class RtspStreamManager(context: Context) {
             // camera streams and then fail every graphic-block allocation with
             // codec error 0xe. Prefer Android's software HEVC implementation;
             // keep the platform's normal ordering for audio and other formats.
-            val selector = if (mimeType.equals("video/hevc", ignoreCase = true)) {
+            // TV/TV Box profiles (MStar/Amlogic/Rockchip, often armv7 with little RAM) keep
+            // the hardware HEVC decoder: software HEVC at FHD stutters there.
+            val selector = if (mimeType.equals("video/hevc", ignoreCase = true) && !BuildConfig.PROFILE_TV) {
                 MediaCodecSelector.PREFER_SOFTWARE
             } else {
                 MediaCodecSelector.DEFAULT
@@ -141,14 +145,41 @@ class RtspStreamManager(context: Context) {
      *  Constraints: minBufferMs >= bufferForPlaybackMs and
      *  minBufferMs >= bufferForPlaybackAfterRebufferMs (DefaultLoadControl asserts). */
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 4_000,
-            /* maxBufferMs = */ 12_000,
-            /* bufferForPlaybackMs = */ 1_000,
-            /* bufferForPlaybackAfterRebufferMs = */ 2_500,
-        )
+        .apply {
+            if (BuildConfig.PROFILE_TV) {
+                // TV: low-latency live buffer (screen is watched in real time, LAN is local).
+                setBufferDurationsMs(
+                    /* minBufferMs = */ 1_500,
+                    /* maxBufferMs = */ 5_000,
+                    /* bufferForPlaybackMs = */ 500,
+                    /* bufferForPlaybackAfterRebufferMs = */ 1_000,
+                )
+            } else {
+                setBufferDurationsMs(
+                    /* minBufferMs = */ 4_000,
+                    /* maxBufferMs = */ 12_000,
+                    /* bufferForPlaybackMs = */ 1_000,
+                    /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+                )
+            }
+        }
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
+
+    /** Rebuffer timestamps while live; on TV, 3 stalls in 60 s drop main -> sub stream. */
+    private val rebufferTimes = ArrayDeque<Long>()
+
+    private fun noteRebuffer() {
+        if (!BuildConfig.PROFILE_TV || !_mainStream.value) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        rebufferTimes.addLast(now)
+        while (rebufferTimes.isNotEmpty() && now - rebufferTimes.first() > 60_000L) rebufferTimes.removeFirst()
+        if (rebufferTimes.size >= 3) {
+            rebufferTimes.clear()
+            Log.i("CLICK_VIGIA_TV", "Rebuffering repeatedly on main stream; switching to sub-stream")
+            mainHandler.post { setMainStream(false) }
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -161,6 +192,7 @@ class RtspStreamManager(context: Context) {
                 }
                 Player.STATE_BUFFERING -> {
                     val current = _state.value
+                    if (current is RtspPlayerState.Live) noteRebuffer()
                     if (current is RtspPlayerState.Live || current is RtspPlayerState.Buffering) {
                         _state.value = RtspPlayerState.Buffering
                     } else if (current !is RtspPlayerState.Reconnecting) {

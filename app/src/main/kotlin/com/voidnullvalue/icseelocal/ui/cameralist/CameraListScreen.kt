@@ -327,7 +327,7 @@ private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, otherSubnet: Boolean, 
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(Modifier.clickable(onClick = onAdd).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clickable(enabled = !beacon.v380Only, onClick = onAdd).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(Icons.Default.Videocam)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -346,7 +346,13 @@ private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, otherSubnet: Boolean, 
                         color = MaterialTheme.statusColors.reconnecting,
                     )
                 }
-                if (!beacon.netip) {
+                if (beacon.v380Only) {
+                    Text(
+                        "Cámara V380 (puerto 8800) detectada. El vídeo V380 todavía no es compatible: se muestra para identificarla.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (!beacon.netip) {
                     Text(
                         "Sin NETIP: se añadirá con RTSP; el control completo (PTZ, ajustes, grabaciones) requiere NETIP.",
                         style = MaterialTheme.typography.bodySmall,
@@ -354,7 +360,7 @@ private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, otherSubnet: Boolean, 
                     )
                 }
             }
-            GradientButton(text = "Añadir", onClick = onAdd)
+            GradientButton(text = "Añadir", enabled = !beacon.v380Only, onClick = onAdd)
         }
     }
 }

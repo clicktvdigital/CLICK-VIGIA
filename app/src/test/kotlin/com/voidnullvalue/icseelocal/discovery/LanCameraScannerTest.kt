@@ -93,4 +93,23 @@ class LanCameraScannerTest {
         assertTrue(LanCameraScanner.isIpv4("10.0.0.5"))
         assertFalse(LanCameraScanner.isIpv4("fe80::1"))
     }
+
+    @Test
+    fun `v380 needs 8800 open and a refused control port`() {
+        val scanner = LanCameraScanner(CameraDiscoveryClient(), connectTimeoutMs = 500, readTimeoutMs = 500)
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            assertTrue(scanner.isV380("127.0.0.1", server.localPort))
+        }
+        // Nothing listens on a freshly closed port.
+        val closed = java.net.ServerSocket(0).use { it.localPort }
+        assertFalse(scanner.isV380("127.0.0.1", closed))
+    }
+
+    @Test
+    fun `v380-only host is labelled and flagged`() {
+        val b = beacon("192.168.1.50").copy(v380Port = 8800, netip = false)
+        assertTrue(b.v380Only)
+        assertEquals(listOf("V380 8800"), b.serviceLabels)
+        assertFalse(beacon("192.168.1.51", tcp = 34567).copy(v380Port = 8800).v380Only)
+    }
 }

@@ -112,18 +112,34 @@ class LanCameraScanner(
         val netip = async { isNetip(ip, NETIP_PORT) }
         val rtsp = async { isRtsp(ip, RTSP_PORT) }
         val onvif = (if (fullPorts) ONVIF_PORTS else emptyList()).map { port -> async { if (isOnvif(ip, port)) port else 0 } }
+        val v380 = async { isV380(ip, V380_PORT) }
         val hasNetip = netip.await()
         val hasRtsp = rtsp.await()
         val onvifPort = onvif.awaitAll().firstOrNull { it > 0 } ?: 0
-        if (!hasNetip && !hasRtsp && onvifPort == 0) return@coroutineScope null
+        val hasV380 = v380.await()
+        // Routers/repeaters only answer plain HTTP: no camera protocol, so they never get here.
+        if (!hasNetip && !hasRtsp && onvifPort == 0 && !hasV380) return@coroutineScope null
         DiscoveryBeacon(
             hostIp = ip, hostName = "", httpPort = 0, mac = "", pid = "", serialNumber = "",
             sslPort = 0, tcpPort = if (hasNetip) NETIP_PORT else 0, udpPort = 0, version = "",
             rtspPort = if (hasRtsp) RTSP_PORT else 0,
             onvifPort = onvifPort,
             netip = hasNetip,
+            v380Port = if (hasV380) V380_PORT else 0,
         )
     }
+
+    /**
+     * V380's 8800 protocol is not documented here, so an open 8800 only counts if the
+     * same host REFUSES a port that is never served ([CATCH_ALL_PROBE_PORT]): routers and
+     * VPN endpoints that accept every port are filtered out that way.
+     */
+    internal fun isV380(ip: String, port: Int): Boolean =
+        tcpOpen(ip, port) && !tcpOpen(ip, CATCH_ALL_PROBE_PORT)
+
+    private fun tcpOpen(ip: String, port: Int): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress(ip, port), connectTimeoutMs); true }
+    }.getOrDefault(false)
 
     private fun isNetip(ip: String, port: Int): Boolean = netipClient.isReachable(ip, port)
 
@@ -203,6 +219,8 @@ class LanCameraScanner(
     companion object {
         const val NETIP_PORT = 34567
         const val RTSP_PORT = 554
+        const val V380_PORT = 8800
+        private const val CATCH_ALL_PROBE_PORT = 1
         val ONVIF_PORTS = listOf(80, 8080, 8899)
 
         private const val SCAN_CONCURRENCY = 48
@@ -255,6 +273,7 @@ class LanCameraScanner(
                 tcpPort = maxOf(a.tcpPort, b.tcpPort),
                 rtspPort = maxOf(a.rtspPort, b.rtspPort),
                 onvifPort = if (a.onvifPort > 0) a.onvifPort else b.onvifPort,
+                v380Port = maxOf(a.v380Port, b.v380Port),
                 netip = (a.netip && a.tcpPort > 0) || (b.netip && b.tcpPort > 0),
             )
         }

@@ -29,15 +29,21 @@ data class DiscoveryBeacon(
     val onvifPort: Int = 0,
     /** True when the host speaks NETIP/Sofia (DVRIP) -- the only family with full control today. */
     val netip: Boolean = true,
+    /** V380 proprietary service port (8800) seen open on a host that refuses other ports; 0 when not seen. */
+    val v380Port: Int = 0,
 ) {
     val identityKey: String get() = mac.ifBlank { serialNumber }.ifBlank { hostIp }
 
     /** Human-readable protocol list for the discovered-camera card. */
+    /** Only V380 seen: listed for identification, but there is no V380 video backend yet. */
+    val v380Only: Boolean get() = v380Port > 0 && !netip && rtspPort == 0 && onvifPort == 0
+
     val serviceLabels: List<String>
         get() = buildList {
             if (netip) add("NETIP ${tcpPort.takeIf { it > 0 } ?: 34567}")
             if (rtspPort > 0) add("RTSP $rtspPort")
             if (onvifPort > 0) add("ONVIF $onvifPort")
+            if (v380Port > 0) add("V380 $v380Port")
         }
 }
 

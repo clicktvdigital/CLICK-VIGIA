@@ -194,3 +194,7 @@ Pendiente:
 - `release.yml` queda solo con `workflow_dispatch`: crear o actualizar `main` ya no publica Releases.
 - CI: APK firmados antes de las pruebas; pruebas con registro por test y límite de 10 min (un test se colgaba >20 min el 2026-11-25).
 - Fix: `import java.time.Duration` en build.gradle.kts (en Kotlin DSL `java.` apunta a la extensión de Gradle).
+- Escáner: V380 8800 (puerto abierto + puerto 1 rechazado = no es un "acepta-todo"); solo se lista,
+  sin backend de vídeo V380. Repetidores/routers se excluyen porque solo cuentan respuestas de protocolo.
+- TV (PROFILE_TV): LoadControl 1,5/5/0,5/1 s, HEVC por hardware (no PREFER_SOFTWARE), 3 rebuffers en
+  60 s → sub-stream. Nunca se escriben IPs reales de la red doméstica en el repo.

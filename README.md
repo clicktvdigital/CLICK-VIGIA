@@ -70,7 +70,10 @@ como cámara:
 | RTSP | `554` | `OPTIONS` sin credenciales; solo cuenta una respuesta `RTSP/1.x`. |
 | ONVIF (HTTP) | `80`, `8080`, `8899` | Llamada SOAP `GetSystemDateAndTime`; solo cuenta un sobre SOAP. |
 | ONVIF WS-Discovery | `3702` (multidifusión) | `Probe` estándar de `NetworkVideoTransmitter`. |
+| V380 | `8800` | Puerto abierto **y** un puerto de control cerrado en el mismo equipo (descarta routers/VPN que aceptan todo). Se lista para identificarla; el vídeo V380 aún no es compatible. |
 
+- Routers y repetidores no aparecen: solo cuenta un equipo que responde un protocolo de cámara
+  (una página web en el puerto 80 no basta).
 - **Nunca** se envía usuario ni contraseña durante el escaneo, así que no consume intentos de acceso
   ni bloquea cámaras con límite de inicios de sesión.
 - Una simple conexión TCP abierta no basta: algunos routers y VPN aceptan cualquier puerto, por eso
@@ -152,6 +155,8 @@ micrófono, cámara ni Bluetooth.
 - En la **cuadrícula**, al mover el foco sobre una cámara empieza a reproducirse; OK la abre a
   pantalla completa.
 - En el televisor, la vista en vivo se abre directamente **a pantalla completa**.
+- Vídeo en TV de baja latencia: buffer corto (0,5 s para empezar), decodificador HEVC por hardware
+  y paso automático al sub-stream si el stream principal se atasca 3 veces en un minuto.
 - El foco es un **anillo neón cian** (sin rellenos morados de Material). La interfaz está en dp, así
   que escala igual en Full HD 1920×1080 (TV, 320 dpi) y en HD 1280×720 (TV Box): ~960×540 dp.
 - Instalación: `adb connect <ip-del-tv>:5555` y `adb install -r clickvigia-tv-fhd-armeabi-v7a.apk`
