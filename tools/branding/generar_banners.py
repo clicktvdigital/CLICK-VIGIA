@@ -5,7 +5,7 @@ y de la identidad de docs/branding/CLICK_VIGIA.png (textos y colores).
 Uso: python3 -I tools/branding/generar_banners.py <raiz-del-repo> <ruta-fuente-ttf-variable>
 Escribe en app/src/main/res/drawable-nodpi/ (JPEG, sin transparencia):
   click_vigia_banner_tv.jpg   1280x720  banner del lanzador de Android TV (16:9)
-  click_vigia_cabecera_tv.jpg 1920x400  cabecera panorámica dentro de la app en TV
+  click_vigia_cabecera_tv.jpg 1920x280  cabecera panorámica dentro de la app en TV
   click_vigia_compacto.jpg     960x240  cabecera compacta en celular
 No toca mipmap/ic_launcher*.
 """
@@ -87,7 +87,7 @@ def save(img, name):
 # Android TV: banner del lanzador 16:9 (320x180 dp).
 save(compose(1280, 720, 560, 190, 54, 650, "Control Local de Cámaras IP"), "click_vigia_banner_tv.jpg")
 # Android TV: cabecera panorámica dentro de la app.
-save(compose(1920, 400, 340, 128, 40, 420, "Control Local de Cámaras IP"), "click_vigia_cabecera_tv.jpg")
+save(compose(1920, 280, 240, 92, 30, 300, "Control Local de Cámaras IP"), "click_vigia_cabecera_tv.jpg")
 # Celular: franja compacta 4:1.
 save(compose(960, 240, 212, 92, 30, 250, None), "click_vigia_compacto.jpg")
 print("ok")

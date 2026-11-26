@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -345,7 +346,11 @@ fun LiveControlScreen(
         hasMicPermission = granted
     }
     LaunchedEffect(Unit) {
-        if (!hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        // TV: no dialog on entering the live view (it steals the remote); the permission
+        // is still requested when "hablar" is actually used.
+        if (!hasMicPermission && !com.voidnullvalue.icseelocal.ui.components.isTelevision(context)) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     // On a TV the live view opens full screen; BACK shows the controls (D-pad navigable),
@@ -1256,7 +1261,13 @@ private fun HoldToTalkButton(
     ) {
         Icon(Icons.Default.Mic, null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (talking) "Hablando…" else "Mantén para hablar", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(
+            if (talking) "Hablando…" else "Mantén y habla",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1362,7 +1373,9 @@ private fun ControlsPanel(
                             onPtzDown,
                             onPtzUp,
                             onPtzCancel,
-                            Modifier.fillMaxWidth(),
+                            // Cap the pad: on wide screens (TV windowed, large phones)
+                            // the weight-based circles otherwise grow huge.
+                            Modifier.widthIn(max = 220.dp).fillMaxWidth(),
                         )
                     }
                     HoldToTalkButton(
@@ -1552,8 +1565,10 @@ private fun CompactPresets(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Toca para ir · mantén para guardar",
+                "Toca: ir · Mantén: guardar",
                 fontSize = 10.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -1625,7 +1640,7 @@ private fun CompactPresets(
             ) {
                 Icon(Icons.Default.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Transmitir a pantalla", fontSize = 12.sp)
+                Text("Transmitir", fontSize = 12.sp, maxLines = 1)
             }
         }
     }

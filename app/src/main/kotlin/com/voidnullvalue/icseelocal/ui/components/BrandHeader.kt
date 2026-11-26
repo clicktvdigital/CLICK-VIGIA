@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.voidnullvalue.icseelocal.R
 
 /**
- * CLICK VIGÍA brand header for the home screen: the panoramic artwork (48:10) on
+ * CLICK VIGÍA brand header for the home screen: the panoramic artwork (1920x280) on
  * Android TV / TV Box and the compact strip (4:1) on phones. Decorative only — not
  * focusable, so the remote's first focus stays on the scan button.
  */
@@ -24,7 +24,7 @@ import com.voidnullvalue.icseelocal.R
 fun BrandHeader(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val tv = remember { isTelevision(context) }
-    val (res, ratio) = if (tv) R.drawable.click_vigia_cabecera_tv to (1920f / 400f)
+    val (res, ratio) = if (tv) R.drawable.click_vigia_cabecera_tv to (1920f / 280f)
     else R.drawable.click_vigia_compacto to (960f / 240f)
     Image(
         painter = painterResource(res),

@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +86,14 @@ fun CameraListScreen(
     val onlineIds by viewModel.onlineCameras.collectAsState()
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val tvUi = remember { com.voidnullvalue.icseelocal.ui.components.isTelevision(uiContext) }
+    // TV: the remote starts on the main action, not on whatever Compose picks first.
+    val scanFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(tvUi) {
+        if (tvUi) {
+            kotlinx.coroutines.delay(150)
+            runCatching { scanFocus.requestFocus() }
+        }
+    }
     val previewThumbs by viewModel.previewThumbs.collectAsState()
     val scanProgress by viewModel.scanProgress.collectAsState()
     val scanMessage by viewModel.scanMessage.collectAsState()
@@ -143,7 +152,7 @@ fun CameraListScreen(
                             icon = Icons.Default.Search,
                             busy = discovering,
                             onClick = viewModel::refreshDiscovery,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).focusRequester(scanFocus),
                         )
                         Spacer(Modifier.width(10.dp))
                         // Phone: icon-only so the main action keeps one line even with a large system font.
@@ -200,6 +209,9 @@ fun CameraListScreen(
                             onValueChange = { subnet = it },
                             label = { Text("IPv4 o subred", maxLines = 1) },
                             placeholder = { Text("192.168.1.10 / 192.168.1", maxLines = 1) },
+                            // TV: landing on the field with the D-pad must not open the keyboard
+                            // (it traps the arrows); OK opens it.
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(showKeyboardOnFocus = !tvUi),
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
