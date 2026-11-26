@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
+import com.voidnullvalue.icseelocal.discovery.LanCameraScanner
 
 data class CameraSettingsUiState(
     val id: String = UUID.randomUUID().toString(),
@@ -31,9 +32,11 @@ data class CameraSettingsUiState(
     val host: String = "",
     val dvripPort: String = "34567",
     val channel: String = "0",
-    val streamType: StreamType = StreamType.MAIN,
+    // Perfiles ligeros (TV Box HD, celular antiguo) arrancan en sub-stream para decodificar con fluidez.
+    val streamType: StreamType = if (com.voidnullvalue.icseelocal.BuildConfig.PROFILE_LITE) StreamType.SUB else StreamType.MAIN,
     val rtspFallbackEnabled: Boolean = false,
     val rtspPort: String = "554",
+    val genericRtspPaths: Boolean = false,
     val username: String = "",
     val password: String = "",
     val isExisting: Boolean = false,
@@ -47,7 +50,7 @@ data class CameraSettingsUiState(
     val retrievingCreds: Boolean = false,
     val retrieveCredsError: String? = null,
     // Carried through from a discovery beacon (if this camera came from a LAN
-    // scan) so "Add" doesn't throw away identifying metadata the discovery
+    // scan) so "Añadir" doesn't throw away identifying metadata the discovery
     // client already found.
     val mac: String? = null,
     val serialNumber: String? = null,
@@ -83,6 +86,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                 streamType = found.streamType,
                 rtspFallbackEnabled = found.rtspFallbackEnabled,
                 rtspPort = found.rtspPort.toString(),
+                genericRtspPaths = found.genericRtspPaths,
                 username = creds?.username ?: "",
                 password = creds?.password ?: "",
                 isExisting = true,
@@ -118,6 +122,10 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
             httpPort = beacon.httpPort.takeIf { it > 0 },
             sslPort = beacon.sslPort.takeIf { it > 0 },
             udpPort = beacon.udpPort.takeIf { it > 0 },
+            // RTSP confirmed by the LAN scan: offer it straight away (still editable before saving).
+            rtspFallbackEnabled = beacon.rtspPort > 0,
+            rtspPort = (beacon.rtspPort.takeIf { it > 0 } ?: 554).toString(),
+            genericRtspPaths = !beacon.netip,
         )
     }
 
@@ -149,9 +157,11 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun save(onSaved: () -> Unit) {
-        val s = _state.value
+        // Always connect/save with a clean IPv4 (no scheme, port, spaces or leading zeros).
+        val s = _state.value.let { it.copy(host = LanCameraScanner.cleanHost(it.host)) }
+        if (s.host != _state.value.host) _state.value = _state.value.copy(host = s.host)
         if (s.host.isBlank()) {
-            _state.value = s.copy(saveError = "Host / IP is required.")
+            _state.value = s.copy(saveError = "Introduce la dirección IP o el nombre del equipo.")
             return
         }
         viewModelScope.launch {
@@ -170,6 +180,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                         streamType = s.streamType,
                         rtspFallbackEnabled = s.rtspFallbackEnabled,
                         rtspPort = s.rtspPort.toIntOrNull() ?: 554,
+                        genericRtspPaths = s.genericRtspPaths,
                         mac = s.mac,
                         serialNumber = s.serialNumber,
                         pid = s.pid,
@@ -187,7 +198,7 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
             }
             _state.value = _state.value.copy(saving = false)
             result.onSuccess { onSaved() }
-                .onFailure { _state.value = _state.value.copy(saveError = "Couldn't save this camera: ${it.message ?: it.javaClass.simpleName}") }
+                .onFailure { _state.value = _state.value.copy(saveError = "No se pudo guardar la cámara: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
 
@@ -195,12 +206,14 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             val result = runCatching { store.delete(_state.value.id) }
             result.onSuccess { onDeleted() }
-                .onFailure { _state.value = _state.value.copy(saveError = "Couldn't delete this camera: ${it.message ?: it.javaClass.simpleName}") }
+                .onFailure { _state.value = _state.value.copy(saveError = "No se pudo eliminar la cámara: ${it.message ?: it.javaClass.simpleName}") }
         }
     }
 
     fun testConnection() {
-        val s = _state.value
+        // Always connect/save with a clean IPv4 (no scheme, port, spaces or leading zeros).
+        val s = _state.value.let { it.copy(host = LanCameraScanner.cleanHost(it.host)) }
+        if (s.host != _state.value.host) _state.value = _state.value.copy(host = s.host)
         viewModelScope.launch {
             _state.value = s.copy(testing = true, testResult = null)
             // All the socket work runs off the main thread; catching Throwable
@@ -217,13 +230,13 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                             // actual login rather than falling back to a misleading
                             // TCP-only check. Only skip login when no username is set.
                             if (s.username.isBlank()) {
-                                "✓ TCP connection to ${s.host}:${s.dvripPort} succeeded (enter a username to verify login)"
+                                "✓ Conexión TCP con ${s.host}:${s.dvripPort}; introduce el usuario para verificar el acceso"
                             } else {
                                 val credentials = CameraCredentials(s.username, s.password)
                                 val negotiator = DvripLoginNegotiator()
                                 negotiator.negotiate(transport, credentials)
-                                val shown = if (s.password.isBlank()) "${s.username} (no password)" else s.username
-                                "✓ Login successful on ${s.host}:${s.dvripPort} as $shown"
+                                val shown = if (s.password.isBlank()) "${s.username} (sin contraseña)" else s.username
+                                "✓ Acceso correcto a ${s.host}:${s.dvripPort} como $shown"
                             }
                         } finally {
                             transport.close()
@@ -235,10 +248,10 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                 }.getOrElse { e ->
                     val locked = (e as? LoginNegotiationBlockedException)?.isAccountLocked == true
                     if (locked) {
-                        "✗ Login temporarily locked by the camera (Ret:205) after repeated attempts. " +
-                            "Wait a few minutes or power-cycle the camera, then test once."
+                        "✗ La cámara bloqueó temporalmente el acceso tras varios intentos (código 205). " +
+                            "Espera unos minutos antes de volver a probar."
                     } else {
-                        "✗ Connection failed: ${e.message}"
+                        "✗ Falló la conexión: ${e.message}"
                     }
                 }
             }
@@ -260,9 +273,11 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
      * one that actually works.
      */
     fun retrieveRealCredentials() {
-        val s = _state.value
+        // Always connect/save with a clean IPv4 (no scheme, port, spaces or leading zeros).
+        val s = _state.value.let { it.copy(host = LanCameraScanner.cleanHost(it.host)) }
+        if (s.host != _state.value.host) _state.value = _state.value.copy(host = s.host)
         if (s.host.isBlank()) {
-            _state.value = _state.value.copy(retrieveCredsError = "Host required.")
+            _state.value = _state.value.copy(retrieveCredsError = "Introduce la dirección de la cámara.")
             return
         }
 
@@ -283,9 +298,9 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                     val creds = candidates.firstNotNullOfOrNull { (username, password) ->
                         client.queryRandomUserCredentials(username, password)
                     } ?: throw Exception(
-                        "Could not log in with any known credentials (tried ${candidates.size}), or " +
-                            "could not decrypt the provisioned account. The admin/blank factory login " +
-                            "may have timed out -- see SECURITY.md.",
+                        "No se pudo acceder con los datos conocidos (${candidates.size} intentos), o " +
+                            "no se pudo recuperar la cuenta asignada. Es posible que el acceso de fábrica " +
+                            "ya no esté disponible.",
                     )
                     Log.d("CameraSettingsViewModel", "Successfully retrieved ${creds.first} credentials")
                     creds
@@ -297,10 +312,10 @@ class CameraSettingsViewModel(application: Application) : AndroidViewModel(appli
                         retrieveCredsError = null
                     )
                 }.onFailure { e ->
-                    Log.e("CameraSettingsViewModel", "Failed to retrieve: ${e.message}", e)
+                    Log.e("CameraSettingsViewModel", "No se pudieron recuperar los datos: ${e.message}", e)
                     _state.value = _state.value.copy(
                         retrievingCreds = false,
-                        retrieveCredsError = e.message ?: "Unknown error"
+                        retrieveCredsError = e.message ?: "Error desconocido"
                     )
                 }
             }

@@ -60,6 +60,7 @@ val ScreenGradient = Brush.verticalGradient(listOf(Color(0xFF0C121C), Color(0xFF
 fun AppScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
+    subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
@@ -75,11 +76,22 @@ fun AppScaffold(
                                 BrandGlyph(sizeDp = 30)
                                 Spacer(Modifier.width(10.dp))
                             }
-                            Text(
-                                title,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Column {
+                                Text(
+                                    title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                                subtitle?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     },
                     navigationIcon = {
@@ -87,7 +99,7 @@ fun AppScaffold(
                             IconButton(onClick = onBack) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = "Volver",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
@@ -163,7 +175,7 @@ fun NavTile(
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).tvFocusRing(MaterialTheme.shapes.medium),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -214,6 +226,7 @@ fun GradientButton(
 ) {
     Box(
         modifier
+            .tvFocusRing(MaterialTheme.shapes.medium)
             .clip(MaterialTheme.shapes.medium)
             .then(if (enabled && !busy) Modifier.background(BrandGradient) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest))
             .clickable(enabled = enabled && !busy, onClick = onClick)

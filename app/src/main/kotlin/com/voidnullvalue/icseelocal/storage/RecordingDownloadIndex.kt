@@ -19,6 +19,10 @@ data class DownloadedClipRecord(
     val cameraId: String,
     val fileName: String,
     val beginTime: String,
+    /** Recording metadata returned by OPFileQuery. Defaults keep old DataStore rows readable. */
+    val endTime: String = "",
+    val sizeText: String = "",
+    val activityLabel: String = "",
     /** Empty when only a thumbnail was cached (clip still on the camera). */
     val uri: String = "",
     val thumbPath: String? = null,
@@ -53,6 +57,9 @@ class RecordingDownloadIndex(private val context: Context) {
                 cameraId = record.cameraId,
                 fileName = record.fileName,
                 beginTime = record.beginTime,
+                endTime = record.endTime.ifBlank { existing?.endTime.orEmpty() },
+                sizeText = record.sizeText.ifBlank { existing?.sizeText.orEmpty() },
+                activityLabel = record.activityLabel.ifBlank { existing?.activityLabel.orEmpty() },
                 uri = record.uri.ifBlank { existing?.uri.orEmpty() },
                 thumbPath = record.thumbPath ?: existing?.thumbPath,
                 savedAtMs = record.savedAtMs,

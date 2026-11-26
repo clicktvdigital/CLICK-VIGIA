@@ -1,5 +1,7 @@
 package com.voidnullvalue.icseelocal.session
 
+import java.util.ArrayDeque
+
 /**
  * Ceiling on how often the app authenticates to one camera: a rolling-window
  * **count** ([maxAttempts] within [windowMillis]). This was originally paired with
@@ -22,10 +24,12 @@ package com.voidnullvalue.icseelocal.session
  */
 class LoginRateLimiter(
     val windowMillis: Long = 10 * 60_000L,
-    val maxAttempts: Int = 4,
+    val maxAttempts: Int = 8,
     private val clock: () -> Long = System::currentTimeMillis,
+    initialAttempts: List<Long> = emptyList(),
+    private val onHistoryChanged: (List<Long>) -> Unit = {},
 ) {
-    private val attempts = ArrayDeque<Long>()
+    private val attempts = ArrayDeque<Long>().apply { initialAttempts.forEach { addLast(it) } }
 
     /**
      * Records a login attempt and returns true if it is within the window budget.
@@ -39,6 +43,7 @@ class LoginRateLimiter(
         prune(now)
         if (attempts.size >= maxAttempts) return false
         attempts.addLast(now)
+        onHistoryChanged(attempts.toList())
         return true
     }
 
@@ -47,6 +52,20 @@ class LoginRateLimiter(
     fun countInWindow(): Int {
         prune(clock())
         return attempts.size
+    }
+
+    /**
+     * Milliseconds until one login slot becomes available. Zero means a login may
+     * be attempted now. This is intentionally non-consuming: showing a countdown
+     * or scheduling one retry must not itself spend another login attempt.
+     */
+    @Synchronized
+    fun millisUntilAvailable(): Long {
+        val now = clock()
+        prune(now)
+        if (attempts.size < maxAttempts) return 0L
+        val oldest = attempts.firstOrNull() ?: return 0L
+        return (oldest + windowMillis - now).coerceAtLeast(0L)
     }
 
     private fun prune(now: Long) {

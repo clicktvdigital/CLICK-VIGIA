@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLICK VIGÍA — Descargas</title>
+<meta name="description" content="Alerta Click Vigía — Control Local de Cámaras IP. Descarga los APK para celular, Android TV y TV Box.">
+<link rel="icon" href="branding/CLICK_VIGIA.png">
+<style>
+  :root {
+    --bg: #07090c; --panel: #11161b; --line: #222a31; --text: #e6eaed; --muted: #9aa6ad;
+    --brand: #54e0c7; --neon: #00f5ff; --ink: #04231c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 20px 64px; }
+  header { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  header img { width: 120px; height: auto; border-radius: 16px; }
+  h1 { margin: 0; font-size: 2rem; letter-spacing: .01em; }
+  .tagline { margin: 4px 0 0; color: var(--brand); font-weight: 600; }
+  .lead { color: var(--muted); max-width: 62ch; }
+  h2 { margin: 44px 0 12px; font-size: 1.15rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h3 { margin: 0 0 2px; font-size: 1rem; }
+  .card p { margin: 0 0 14px; color: var(--muted); font-size: .9rem; }
+  .btn { display: inline-block; background: var(--brand); color: var(--ink); text-decoration: none;
+    font-weight: 700; padding: 10px 16px; border-radius: 10px; outline: none; }
+  .btn:focus-visible, .btn:hover { box-shadow: 0 0 0 3px var(--neon); }
+  .hash { display: block; margin-top: 12px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+    color: var(--muted); word-break: break-all; }
+  .meta { color: var(--muted); font-size: .9rem; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em;
+    background: #0d1114; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+  ol li { margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  footer { margin-top: 56px; color: var(--muted); font-size: .85rem; }
+  a { color: var(--brand); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="branding/CLICK_VIGIA.png" alt="Logotipo de CLICK VIGÍA">
+    <div>
+      <h1>CLICK VIGÍA</h1>
+      <p class="tagline">Alerta Click Vigía — Control Local de Cámaras IP</p>
+    </div>
+  </header>
+  <p class="lead">Ve y controla tus cámaras IP directamente en tu red local, sin nube ni cuentas.
+    NETIP/Sofia, RTSP y ONVIF; escaneo automático IPv4; celular, Android TV y TV Box.</p>
+
+  <h2>Descargas <span class="meta" id="release-name"></span></h2>
+  <div class="grid" id="downloads">
+    <div class="card"><h3>Android TV · Full HD</h3><p>1920×1080, mando D-pad, armeabi-v7a.</p>
+      <a class="btn" data-asset="clickvigia-tv-fhd-armeabi-v7a.apk" href="https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/clickvigia-tv-fhd-armeabi-v7a.apk">Descargar APK</a>
+      <span class="hash" data-hash-for="clickvigia-tv-fhd-armeabi-v7a.apk"></span></div>
+    <div class="card"><h3>TV Box · HD</h3><p>1280×720, perfil ligero (sub-stream), armeabi-v7a.</p>
+      <a class="btn" data-asset="clickvigia-tvbox-hd-armeabi-v7a.apk" href="https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/clickvigia-tvbox-hd-armeabi-v7a.apk">Descargar APK</a>
+      <span class="hash" data-hash-for="clickvigia-tvbox-hd-armeabi-v7a.apk"></span></div>
+    <div class="card"><h3>Celular moderno</h3><p>64 bits, arm64-v8a.</p>
+      <a class="btn" data-asset="clickvigia-phone-arm64-v8a.apk" href="https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/clickvigia-phone-arm64-v8a.apk">Descargar APK</a>
+      <span class="hash" data-hash-for="clickvigia-phone-arm64-v8a.apk"></span></div>
+    <div class="card"><h3>Celular antiguo</h3><p>32 bits, armeabi-v7a, perfil ligero.</p>
+      <a class="btn" data-asset="clickvigia-phone-armeabi-v7a.apk" href="https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/clickvigia-phone-armeabi-v7a.apk">Descargar APK</a>
+      <span class="hash" data-hash-for="clickvigia-phone-armeabi-v7a.apk"></span></div>
+  </div>
+  <p class="meta">Los cuatro comparten paquete y firma: se instalan encima sin perder cámaras guardadas.
+    Requiere Android 8.0 o superior. Sumas completas en
+    <a href="https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
+
+  <h2>Actualizaciones automáticas con Obtainium</h2>
+  <ol>
+    <li>Instala <a href="https://github.com/ImranR98/Obtainium">Obtainium</a>.</li>
+    <li>Pulsa <a href="obtainium://add/https://github.com/clicktvdigital/CLICK-VIGIA">Añadir a Obtainium</a>
+      o añade a mano la URL <code>https://github.com/clicktvdigital/CLICK-VIGIA</code>.</li>
+    <li>En <em>Filtrar APK por expresión regular</em>, escribe el de tu equipo:</li>
+  </ol>
+  <table>
+    <tr><th>Equipo</th><th>Filtro de APK</th></tr>
+    <tr><td>Android TV Full HD</td><td><code>clickvigia-tv-fhd</code></td></tr>
+    <tr><td>TV Box HD</td><td><code>clickvigia-tvbox-hd</code></td></tr>
+    <tr><td>Celular moderno</td><td><code>clickvigia-phone-arm64</code></td></tr>
+    <tr><td>Celular antiguo</td><td><code>clickvigia-phone-armeabi-v7a</code></td></tr>
+  </table>
+
+  <h2>Instalar por ADB (TV / TV Box)</h2>
+  <p><code>adb connect &lt;ip-del-equipo&gt;:5555</code> y luego
+    <code>adb install -r clickvigia-tv-fhd-armeabi-v7a.apk</code>.</p>
+
+  <footer>
+    CLICK VIGÍA by CLICK TV DIGITAL · Basado en
+    <a href="https://github.com/voidnullvalue/Icsee-android">iCSee Local Control</a> (MIT) ·
+    <a href="https://github.com/clicktvdigital/CLICK-VIGIA">Código fuente</a>
+  </footer>
+</main>
+<script>
+  // Rellena versión y SHA-256 desde la API pública de GitHub; los enlaces funcionan aunque falle.
+  fetch("https://api.github.com/repos/clicktvdigital/CLICK-VIGIA/releases/latest")
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) {
+      if (!rel) return;
+      document.getElementById("release-name").textContent = "· " + rel.tag_name;
+      (rel.assets || []).forEach(function (a) {
+        var link = document.querySelector('[data-asset="' + a.name + '"]');
+        if (link) link.href = a.browser_download_url;
+        var h = document.querySelector('[data-hash-for="' + a.name + '"]');
+        if (h && a.digest) h.textContent = a.digest.replace(/^sha256:/, "SHA-256 ");
+      });
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>

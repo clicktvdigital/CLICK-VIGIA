@@ -33,8 +33,9 @@ import kotlinx.coroutines.launch
  * from their focus/foreground transitions.
  */
 class CameraSessionRegistry(
-    private val lingerMillis: Long = 25_000L,
+    private val lingerMillis: Long = 10 * 60_000L,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val limiterFactory: (cameraKey: String) -> LoginRateLimiter = { LoginRateLimiter() },
     private val managerFactory: (host: String, port: Int, limiter: LoginRateLimiter) -> CameraSessionManager =
         { host, port, limiter -> CameraSessionManager(host, port, loginRateLimiter = limiter) },
 ) {
@@ -53,6 +54,14 @@ class CameraSessionRegistry(
 
     private fun key(host: String, port: Int) = "$host:$port"
 
+    /** Read-only status: diagnostics never consumes a login attempt. */
+    data class LoginBudget(val used: Int, val limit: Int, val waitMs: Long)
+
+    fun loginBudget(host: String, port: Int): LoginBudget = synchronized(lock) {
+        val limiter = rateLimiters[key(host, port)] ?: return@synchronized LoginBudget(0, 8, 0L)
+        LoginBudget(limiter.countInWindow(), limiter.maxAttempts, limiter.millisUntilAvailable())
+    }
+
     /**
      * Returns the shared manager for this camera, connecting it if it isn't already
      * up, and registers one more consumer. Reusing an already-Connecting/Authenticated
@@ -63,7 +72,7 @@ class CameraSessionRegistry(
     fun acquire(host: String, port: Int, credentials: CameraCredentials): CameraSessionManager = synchronized(lock) {
         val k = key(host, port)
         val entry = entries.getOrPut(k) {
-            val limiter = rateLimiters.getOrPut(k) { LoginRateLimiter() }
+            val limiter = rateLimiters.getOrPut(k) { limiterFactory(k) }
             Entry(managerFactory(host, port, limiter), credentials = credentials)
         }
         entry.teardownJob?.cancel()

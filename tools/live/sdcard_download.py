@@ -85,15 +85,22 @@ def main():
     c = Conn(); login = c.login()
     print(f"[login] session {login['SessionID']}")
     day = os.environ.get("ICSEE_DAY", "2026-07-09")
-    clips = query_first_clip(c, day)
-    if not clips:
-        print("no clips"); return 1
-    clip = clips[0]
-    want = os.environ.get("ICSEE_CLIP")
-    if want:
-        clip = next((x for x in clips if want in x.get("FileName", "")), clip)
-    fn, st, en = clip["FileName"], clip["BeginTime"], clip["EndTime"]
-    exp = int(clip["FileLength"], 16)
+    exact_fn = os.environ.get("ICSEE_FILE")
+    exact_st = os.environ.get("ICSEE_BEGIN")
+    exact_en = os.environ.get("ICSEE_END")
+    if exact_fn and exact_st and exact_en:
+        fn, st, en = exact_fn, exact_st, exact_en
+        exp = 0
+    else:
+        clips = query_first_clip(c, day)
+        if not clips:
+            print("no clips"); return 1
+        clip = clips[0]
+        want = os.environ.get("ICSEE_CLIP")
+        if want:
+            clip = next((x for x in clips if want in x.get("FileName", "")), clip)
+        fn, st, en = clip["FileName"], clip["BeginTime"], clip["EndTime"]
+        exp = int(clip["FileLength"], 16)
     print(f"[clip]  {fn}\n        {st} -> {en}  expect {exp} bytes")
 
     send(c, PB_CLAIM, pb_body("Claim", fn, st, en, c))

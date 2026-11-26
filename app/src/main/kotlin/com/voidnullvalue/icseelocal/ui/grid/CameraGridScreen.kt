@@ -4,6 +4,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,7 +75,7 @@ fun CameraGridScreen(
         onDispose { viewModel.focusCamera(null) }
     }
 
-    AppScaffold(title = "Multi-view", onBack = onBack) { padding ->
+    AppScaffold(title = "Vista múltiple", onBack = onBack) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -92,7 +96,7 @@ fun CameraGridScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Tap focus · double-tap open",
+                    "Toca para seleccionar; dos toques para abrir",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -100,7 +104,7 @@ fun CameraGridScreen(
 
             if (cameras.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No cameras saved yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Todavía no hay cámaras guardadas", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -165,7 +169,11 @@ private fun CameraGridTile(
     onMoveDown: () -> Unit,
     playerContent: (@Composable () -> Unit)?,
 ) {
+    // D-pad (Android TV / TV Box): moving onto a tile plays it; OK on the
+    // playing tile opens full-screen live. Touch keeps tap = play, double tap = open.
+    var keyFocused by remember { mutableStateOf(false) }
     val borderColor = when {
+        keyFocused -> com.voidnullvalue.icseelocal.ui.components.NeonFocus
         focused -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.outlineVariant
     }
@@ -173,11 +181,15 @@ private fun CameraGridTile(
         Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
+            .onFocusChanged { state ->
+                keyFocused = state.isFocused
+                if (state.isFocused && !focused) onFocus()
+            }
             .clip(MaterialTheme.shapes.medium)
-            .border(if (focused) 2.dp else 1.dp, borderColor, MaterialTheme.shapes.medium)
+            .border(if (keyFocused) 4.dp else if (focused) 2.dp else 1.dp, borderColor, MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .combinedClickable(
-                onClick = onFocus,
+                onClick = { if (focused) onOpen() else onFocus() },
                 onDoubleClick = onOpen,
             ),
     ) {
@@ -196,7 +208,7 @@ private fun CameraGridTile(
                     modifier = Modifier.size(28.dp),
                 )
                 Text(
-                    "Tap to live",
+                    "Toca u OK para ver en vivo",
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     fontSize = 11.sp,
                 )
@@ -231,10 +243,10 @@ private fun CameraGridTile(
             horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.ArrowUpward, "Move up", tint = if (canMoveUp) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ArrowUpward, "Subir", tint = if (canMoveUp) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.ArrowDownward, "Move down", tint = if (canMoveDown) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ArrowDownward, "Bajar", tint = if (canMoveDown) Color.White else Color.White.copy(0.3f), modifier = Modifier.size(16.dp))
             }
         }
     }

@@ -23,6 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
 import androidx.compose.ui.unit.dp
 
 /**
@@ -60,6 +65,21 @@ fun RowScope.PtzPadButton(
             .weight(1f)
             .aspectRatio(1f)
             .defaultMinSize(minWidth = sizeDp.dp, minHeight = sizeDp.dp)
+            .tvFocusRing(CircleShape)
+            // Remote/keyboard: focus with the D-pad, hold OK = move, release OK = stop.
+            .onPreviewKeyEvent { ev ->
+                val code = ev.nativeKeyEvent.keyCode
+                val isOk = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == android.view.KeyEvent.KEYCODE_ENTER ||
+                    code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (!isOk) return@onPreviewKeyEvent false
+                when (ev.type) {
+                    KeyEventType.KeyDown -> if (ev.nativeKeyEvent.repeatCount == 0) { pressed = true; onDown() }
+                    KeyEventType.KeyUp -> { pressed = false; onUp() }
+                }
+                true
+            }
+            .focusable()
             .clip(CircleShape)
             .background(bg)
             .pointerInput(Unit) {

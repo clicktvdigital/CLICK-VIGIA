@@ -35,7 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
  * Friendly, purpose-built controls for the two image configs (Camera.Param and
  * Camera.ParamEx) -- switches, a slider and a mode picker instead of the raw
  * hex/int fields the generic [ConfigEditorScreen] would show. Binds directly to
- * the [EditableJson] leaf [EditableJson.Prim.text] state, so "Save" just writes
+ * the [EditableJson] leaf [EditableJson.Prim.text] state, so "Guardar" just writes
  * the whole (mutated) config back through the same path everything else uses.
  * Shares the single [DeviceManagementViewModel] instance (see ConfigEditorScreen).
  */
@@ -53,34 +53,34 @@ fun ImageSettingsScreen(
     val editableParam = remember(param) { param?.let { EditableJson.from(it) } }
     val editableParamEx = remember(paramEx) { paramEx?.let { EditableJson.from(it) } }
 
-    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Image settings", onBack = onBack) { padding ->
+    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Ajustes de imagen", onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
             if (editableParam == null && editableParamEx == null) {
-                Text("Image settings aren't loaded yet, or this camera doesn't expose them.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Los ajustes de imagen todavía no se han cargado o la cámara no los ofrece.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 return@Column
             }
 
             editableParam?.let { p ->
-                SettingsCard("Orientation") {
-                    HexSwitch("Flip vertically", "For ceiling-mounted cameras.", p.at(0, "PictureFlip"))
-                    HexSwitch("Mirror horizontally", "Flip the picture left-to-right.", p.at(0, "PictureMirror"))
+                SettingsCard("Orientación") {
+                    HexSwitch("Invertir verticalmente", "Para cámaras instaladas boca abajo.", p.at(0, "PictureFlip"))
+                    HexSwitch("Reflejar horizontalmente", "Invierte la imagen de izquierda a derecha.", p.at(0, "PictureMirror"))
                 }
-                SettingsCard("Low-light gain") {
-                    IntSwitch("Auto gain", "Boost signal automatically in the dark (brighter, noisier).", p.at(0, "GainParam", "AutoGain"))
-                    IntSlider("Gain level", 0..100, p.at(0, "GainParam", "Gain"))
+                SettingsCard("Ganancia con poca luz") {
+                    IntSwitch("Ganancia automática", "Aumenta la señal en la oscuridad; aumenta el brillo y también el ruido.", p.at(0, "GainParam", "AutoGain"))
+                    IntSlider("Nivel de ganancia", 0..100, p.at(0, "GainParam", "Gain"))
                 }
             }
 
             editableParamEx?.let { px ->
-                SettingsCard("Day / night") {
+                SettingsCard("Día y noche") {
                     ModePicker(
-                        "Mode",
-                        listOf(0 to "Auto", 1 to "Day", 2 to "Night", 3 to "Scheduled"),
+                        "Modo",
+                        listOf(0 to "Automático", 1 to "Día", 2 to "Noche", 3 to "Según horario"),
                         px.at(0, "DayNightSwitch", 0, "SwitchMode")
                             ?: px.at(0, "DayNightSwitch", "SwitchMode"),
                     )
-                    IntSwitch("Night enhancement", "Extra brightening of the night image.", px.at(0, "NightEnhance"))
-                    IntSwitch("Low-light mode", "Slower shutter for a brighter picture in very low light.", px.at(0, "LowLuxMode"))
+                    IntSwitch("Mejora nocturna", "Aumenta el brillo de la imagen nocturna.", px.at(0, "NightEnhance"))
+                    IntSwitch("Modo de poca luz", "Usa una exposición más larga para aclarar la imagen con poca luz.", px.at(0, "LowLuxMode"))
                 }
             }
 
@@ -89,7 +89,7 @@ fun ImageSettingsScreen(
             state.statusMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
 
             com.voidnullvalue.icseelocal.ui.components.GradientButton(
-                text = "Save",
+                text = "Guardar",
                 busy = state.busy,
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),

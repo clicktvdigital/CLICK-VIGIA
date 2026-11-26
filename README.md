@@ -1,182 +1,280 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="120" alt="iCSee Local Control logo" />
+<img src="docs/branding/CLICK_VIGIA.png" width="220" alt="CLICK VIGÍA — by CLICK TV DIGITAL" />
 
-# iCSee Local Control
+# CLICK VIGÍA
 
-**Local-only Android control for iCSee / Xiongmai / XMEye cameras over their native DVRIP protocol — no cloud account, no cloud SDK, no analytics.**
+### Alerta Click Vigía — Control Local de Cámaras IP
 
-[![CI](https://github.com/voidnullvalue/Icsee-android/actions/workflows/ci.yml/badge.svg)](https://github.com/voidnullvalue/Icsee-android/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/voidnullvalue/Icsee-android?sort=semver&color=22d3ee)](https://github.com/voidnullvalue/Icsee-android/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/voidnullvalue/Icsee-android/total?color=34d399&label=downloads)](https://github.com/voidnullvalue/Icsee-android/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**Tus cámaras. Tu control. Tu seguridad.**
+
+*by CLICK TV DIGITAL*
+
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
+![Android TV](https://img.shields.io/badge/Android%20TV-compatible-22d3ee?logo=androidtv&logoColor=white)
 ![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 </div>
 
 ---
 
-A greenfield Android app that talks **directly** to an iCSee/Xiongmai/XMEye-family
-camera on your LAN over its native DVRIP protocol (TCP 34567) and RTSP — with
-**no** iCSee/XMEye/JFTech cloud account, cloud SDK, Firebase, or analytics. Built
-and verified against a real camera; every protocol decision is backed by captured
-or live-probed bytes documented in [`PROTOCOL_NOTES.md`](PROTOCOL_NOTES.md).
+CLICK VIGÍA es una aplicación Android para **ver y controlar cámaras IP directamente en tu red local**,
+sin cuentas en la nube, sin SDK de terceros y sin analítica. Habla los protocolos nativos de las
+cámaras (NETIP/Sofia en el puerto `34567`, RTSP y ONVIF), así que sirve para **rescatar cámaras
+chinas antiguas y modernas** —de interior y exterior— que hoy dependen de una app y un servidor
+externo que pueden desaparecer.
 
+Funciona en **celulares, tablets, Android TV y TV Box**.
 
-Special thanks goes to my wife for hitting the reset button on the camera lots of times at odd hours.
+> **Resumen ejecutivo.** App Android sin nube para recuperar el control de cámaras IP chinas
+> (iCSee/XMEye/Xiongmai, ONVIF, RTSP; V380 detectadas) desde el celular, Android TV y TV Box:
+> escaneo automático IPv4 multi-protocolo, vídeo de baja latencia en TV, mando D-pad con
+> PTZ/Zoom/Encuadre, 4 APK con la misma firma y actualizaciones con Obtainium.
 
-**AVTalk credit:** major thanks to [@jericjan](https://github.com/jericjan) for reverse-engineering the AVTalk protocol, providing the working `main.py` reference implementation, testing the Android port on real AVTalk-capable hardware, and reporting the client-preview rotation bug that led to the final fix.
+## Índice
 
-## Contents
+- [Descarga, instalación y Obtainium](#descarga-instalación-y-obtainium)
+- [Qué hace](#qué-hace)
+- [Escaneo automático de cámaras locales](#escaneo-automático-de-cámaras-locales)
+- [Barrido IPv4 limpio tras routers y repetidores](#barrido-ipv4-limpio-tras-routers-y-repetidores)
+- [Los 4 perfiles de APK](#los-4-perfiles-de-apk)
+- [Uso en el celular](#uso-en-el-celular)
+- [Uso en Android TV y TV Box](#uso-en-android-tv-y-tv-box)
+- [Privacidad y seguridad](#privacidad-y-seguridad)
+- [Compilación](#compilación)
+- [Arquitectura](#arquitectura)
+- [Documentación técnica](#documentación-técnica)
+- [Créditos y licencia](#créditos-y-licencia)
 
-- [Download](#download)
-- [Status](#status)
-- [Features](#features)
-- [Build from source](#build-from-source)
-- [Architecture](#architecture)
-- [Documentation](#documentation)
-- [What's deliberately not here](#whats-deliberately-not-here)
-- [License](#license)
+## Descarga, instalación y Obtainium
 
-## Download
+- **Página de descargas:** `docs/index.html` (GitHub Pages, carpeta `/docs` de `main`): logo, botones
+  a los 4 APK del último Release y sus SHA-256, leídos de la API de GitHub.
+- **Release:** cada versión `v<versionName>` (por ejemplo `v1.1.16-es.1`) adjunta los 4 APK como assets
+  directos más `SHA256SUMS.txt`. Enlaces estables:
+  `https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/<nombre>.apk`.
+- **Obtainium:** añade `https://github.com/clicktvdigital/CLICK-VIGIA` y en *Filtrar APK por expresión
+  regular* pon `clickvigia-tv-fhd`, `clickvigia-tvbox-hd`, `clickvigia-phone-arm64` o
+  `clickvigia-phone-armeabi-v7a` según el equipo. Al compartir la firma, Obtainium actualiza encima.
+- **Verificar:** `sha256sum -c SHA256SUMS.txt`.
+- **ADB:** `adb install -r -d <apk>` (misma firma: conserva datos).
 
-Grab the latest APK from the [**Releases**](https://github.com/voidnullvalue/Icsee-android/releases/latest)
-page and install it directly (enable *install unknown apps* for your browser or
-file manager). Builds are produced by CI on every tagged release.
+## Qué hace
 
-> Release builds are signed with the standard Android **debug** key — fine for
-> sideloading, not for Play distribution.
+| Función | Detalle |
+|---|---|
+| Vídeo en vivo | RTSP (H.264/H.265 + audio) con `androidx.media3`, reconexión con espera creciente y cambio HD/SD. |
+| Vista multicámara | Cuadrícula de cámaras guardadas; la cámara seleccionada se reproduce en vivo. |
+| Control PTZ | Movimiento en 8 direcciones, presets y recorridos (cámaras motorizadas NETIP). |
+| Audio bidireccional | Escucha y habla por el altavoz de la cámara (G.711 A-law). |
+| Grabaciones | Navegación por la tarjeta SD de la cámara, reproducción, descarga y exportación a MP4. |
+| Ajustes de la cámara | Imagen, iluminación/IR, detección de movimiento, hora, usuarios, reinicio y editor de configuración. |
+| Alta por Bluetooth | Configura el Wi-Fi de cámaras nuevas por BLE, sin la app del fabricante. |
+| Diagnóstico | Estado de sesión, tráfico, códec y registros sin contraseñas. |
 
-## Status
+Las funciones avanzadas (PTZ, ajustes, grabaciones) usan NETIP/Sofia y se habilitan solo si la
+cámara las admite. Las cámaras que solo ofrecen RTSP/ONVIF se pueden ver en vivo.
 
-A real, building, testable application. Verified live against the target camera:
+## Escaneo automático de cámaras locales
 
-| Capability | Status | Notes |
+En la pantalla principal, **«Escanear red local»** revisa la red Wi-Fi/Ethernet a la que está
+conectado el dispositivo (su `/24`, detectada automáticamente) y lista cada equipo que responde
+como cámara:
+
+| Protocolo | Puerto | Cómo se confirma |
 |---|---|---|
-| DVRIP-Web login | ✅ Verified live | Plaintext login; password via the Sofia mod-62 MD5 hash. Real `SessionID`, `Ret: 100`. No RSA/AES needed on this path. |
-| PTZ pan / tilt | ✅ Verified live | 8-direction movement and stop confirmed via `Ret` codes (and visible motion on-device). |
-| Live video | ✅ Verified live | RTSP (H.265 + PCMA) via `androidx.media3`. DVRIP's own media channel claims OK but delivered no bytes on this camera, so RTSP is the real path. |
-| Push-to-talk | ✅ Verified **audible** | Non-obvious: OPTalk *Claim* (1434) returns `Ret: 100` but leaves the speaker shut — a plaintext OPTalk **`Start`** (1430) opens it, then G.711 A-law frames play out loud. |
-| AVTalk phone → camera | ✅ Verified on hardware | Sends the Android phone camera as H.265/HEVC and microphone as G.711 A-law to compatible cameras with a built-in display/speaker. Three DVRIP sockets share one session: control, OPMonitor, and AVTalk media. Hardware-tested by `@jericjan`; see [`AVTALK.md`](AVTALK.md). |
-| BLE Wi-Fi provisioning | ✅ Verified on hardware | App scans, connects, sends Wi-Fi credentials over BLE, and the **camera joins the router**. It drops BLE before reporting its own login, so the app falls back to `admin`/no-password to reach it over LAN, then independently recovers and displays the **real** provisioned account (username + plaintext password) via `GetRandomUser` + AES decryption — see `SECURITY.md`. |
-| Keepalive / reconnect | ✅ Verified live | `1006` keepalive `Ret: 100`; bounded-backoff reconnect. |
-| PTZ presets | ✅ Verified live | `OPPTZControl` Set/Goto/Clear preset — `Ret: 100`. |
-| Device management | ✅ Verified live | SystemInfo, device time, reboot, and generic get/set of ~any named config (msg 1020/1042/1040). |
-| Username change | ✅ Verified live | `ModifyUser` (msg 1484) renames the account; re-login under the new name confirmed. |
-| Password change | ✅ Verified live | Uses `ChangeRandomUser` (msg 1660, session-less) — verified 2026-07-07 against the real `xkfu` account on an already-provisioned camera: old password rejected afterward, new password authenticates. Two other candidate mechanisms (`ModifyPassword` alone; `ModifyPassword` + `System.ExUserMap`) were tried first and confirmed NOT to work despite ACKing `Ret:100` — see [`PASSWORD_CHANGE_RE.md`](PASSWORD_CHANGE_RE.md). Doesn't touch the unremovable blank-`admin` backdoor — see [`SECURITY.md`](SECURITY.md). |
-| SD storage & recordings | ✅ Verified live | Storage status, format (confirm-gated), and clip listing (`OPFileQuery` — needs `"Event":"*"` or it returns `Ret:119`). |
-| Recorded-video download & playback | ✅ Verified live | Clips are XM-private-framed **HEVC** (not H.264 — that was the old "media-byte gap"); pulled via `OPPlayBack` (Claim 1424 → DownloadStart 1420, data on 1426), wrapper NALs stripped, remuxed to MP4, saved to the gallery and opened in the system player. |
-| Recording schedule & clock | ✅ Verified live | Visual weekly schedule editor (`Record` config `TimeSection`, TimeSection-only edits honored), and one-tap camera **clock sync** (`OPTimeSetting`, msg 1450). |
-| LAN discovery | ✅ Verified live | UDP client probe and beacon-response parsing verified end-to-end on hardware; camera discovery confirmed. |
+| Aviso NETIP (difusión UDP) | `34569` | La cámara responde con su IP, MAC, número de serie y versión. |
+| NETIP / Sofia / XMEye / iCSee | `34567` | Petición de negociación `1010` sin inicio de sesión; solo cuenta una trama DVRIP válida. |
+| RTSP | `554` | `OPTIONS` sin credenciales; solo cuenta una respuesta `RTSP/1.x`. |
+| ONVIF (HTTP) | `80`, `8080`, `8899` | Llamada SOAP `GetSystemDateAndTime`; solo cuenta un sobre SOAP. |
+| ONVIF WS-Discovery | `3702` (multidifusión) | `Probe` estándar de `NetworkVideoTransmitter`. |
+| V380 | `8800` | Puerto abierto **y** un puerto de control cerrado en el mismo equipo (descarta routers/VPN que aceptan todo). Se lista para identificarla; el vídeo V380 aún no es compatible. |
 
-Full evidence and the honest caveats live in [`PROTOCOL_STATUS.md`](PROTOCOL_STATUS.md).
+- Routers y repetidores no aparecen: solo cuenta un equipo que responde un protocolo de cámara
+  (una página web en el puerto 80 no basta).
+- **Nunca** se envía usuario ni contraseña durante el escaneo, así que no consume intentos de acceso
+  ni bloquea cámaras con límite de inicios de sesión.
+- Una simple conexión TCP abierta no basta: algunos routers y VPN aceptan cualquier puerto, por eso
+  cada resultado exige una respuesta real del protocolo.
+- Cada cámara encontrada muestra sus protocolos (por ejemplo `NETIP 34567 · RTSP 554 · ONVIF 8899`).
+  Con **un toque en «Añadir»** se abre el formulario ya completado; al guardar queda en la lista y
+  se abre en vivo tocándola.
+- Para cámaras sin NETIP, la app prueba además las rutas RTSP genéricas más comunes
+  (`/onvif1`, `/11`, `/Streaming/Channels/101`, `/cam/realmonitor`, `/stream1`, `/live/ch00_0`).
+- ¿Cámaras detrás de una VPN o en otra subred? Escribe los tres primeros octetos
+  (por ejemplo `192.168.1`) en **«Otra subred»** y pulsa **Buscar**.
 
-> **Device security note:** this camera exposes an `admin` account with a blank
-> password that always authenticates over DVRIP on the LAN and cannot be
-> secured — configured passwords are ignored for it. Worse, that backdoor
-> login is also enough to recover the "real" provisioned account's plaintext
-> password on demand (no secret beyond the device's own serial number is
-> involved). This is a firmware defect (classic Xiongmai default account),
-> documented with evidence in [`SECURITY.md`](SECURITY.md). The app therefore
-> does not pretend to "secure" the device — it does, however, surface the real
-> credentials to the user so they at least know what they are.
+El escaneo dura unos 15–25 segundos y muestra el progreso. Todo el tráfico se queda en tu red.
 
-## Features
+## Barrido IPv4 limpio tras routers y repetidores
 
-- 📡 **LAN discovery** — UDP beacon probe + parsing, bounded window, multicast lock
-- 🌐 **VPN discovery** — unicast subnet sweep that validates DVRIP, for cameras reached over WireGuard/routed tunnels
-- 🔐 **Confirmed plaintext DVRIP-Web login** — Sofia hash, verified end-to-end
-- ♻️ **Session state machine** — keepalive + bounded-backoff reconnect
-- 🎮 **PTZ** — 8-direction press-and-hold pad, stop-on-release, adjustable speed, **presets** (tap-recall / hold-save)
-- 🎥 **Live video** — RTSP (H.265 + PCMA) via `androidx.media3` / `PlayerView`; **full-screen drag-to-steer** PTZ
-- 🎙️ **Push-to-talk** — dedicated talk connection, OPTalk Claim + Start handshake, G.711 A-law upstream
-- 📲 **AVTalk phone → camera broadcasting** — sends the phone camera as H.265/HEVC plus microphone audio as G.711 A-law to compatible camera screens/speakers; hardware-verified, with front/back lens switching and corrected local preview orientation
-- 📶 **BLE pairing / Wi-Fi provisioning** — scanner + GATT choreography matched to the factory app; recovers and displays the real provisioned account (not just the factory backdoor) via `GetRandomUser` + AES decryption, independent of BLE ACK capture
-- 🛠️ **Device management** — device info, time, reboot, **username / password change**, and a generic get/set editor for any named DVRIP config
-- 📖 **Typed setting controls** — protocol keys shown with friendly labels + descriptions, and edited with the right control for the type: switches for on/off flags, dropdowns for enums, sliders for numeric ranges (no raw hex)
-- 🖼️ **Friendly Image settings** — flip / mirror / gain / day-night as real controls
-- 💾 **SD card & recordings** — storage status, format (confirm-gated), a recorded-clip grid, and **download + in-gallery playback** (private-framed HEVC pulled over DVRIP and remuxed to MP4)
-- 🗓️ **Recording schedule** — a visual weekly editor (per-day windows: off / continuous / on-motion / on-alarm)
-- 🕑 **Camera clock sync** — set the camera's time from the phone in one tap
-- 🔓 **Reveal-password** toggles on every password field
-- 🎨 **Modern, dark, touch-first** Jetpack Compose UI — one cohesive design system, camera-lens app icon
-- 🩺 **Sanitized diagnostics** screen — never shows credentials or keys
+Caso típico: el router principal enlaza por Wi-Fi con un **repetidor**, la cámara está **cableada
+al repetidor** (a veces con IP fija, sin DHCP) y el repetidor anuncia rutas **IPv6** al celular.
+Muchas apps se confunden ahí. CLICK VIGÍA trabaja solo en **IPv4**:
 
-## Using over a VPN (WireGuard)
+- La subred se toma de la dirección `Inet4Address` privada de la red activa (Wi-Fi del celular o
+  Ethernet del TV Box); las direcciones `Inet6Address` y las respuestas IPv6 se ignoran.
+- **Escaneo ampliado IPv4**: además de la subred propia revisa las subredes domésticas habituales
+  (`192.168.0/1/2/8/10/18/31/88/100`, `10.0.0`) en `34567` y `554`, para encontrar cámaras con IP fija.
+- El aviso NETIP por difusión llega a cámaras de **otra subred** en el mismo cable; la app las
+  muestra con un aviso para que pongas la cámara en la subred del celular/TV.
+- **Entrada directa**: escribe una IPv4 (`192.168.1.10`), tres octetos (`192.168.1`) o pega una URL
+  (`rtsp://…@192.168.1.10:554/…`); la app extrae la IPv4.
+- **Se respeta la IP fija de la cámara**: el escáner solo lee (sondas sin login) y nunca cambia la
+  red ni la configuración de la cámara.
+- Al guardar o probar, la dirección se **normaliza a IPv4 limpia** (sin esquema, puerto, espacios ni
+  ceros a la izquierda), y con ella se construyen las URL RTSP/NETIP en celular y TV.
 
-The app works against a camera reached through a routed VPN (e.g. WireGuard,
-phone → home router), with two things to know:
+## Los 4 perfiles de APK
 
-- **Discovery** — the normal LAN discovery uses a UDP **broadcast**, which does
-  not cross a routed tunnel. Use **"Scan subnet (VPN)"** on the camera list
-  instead: enter the camera's subnet (e.g. `192.168.88`) and it sweeps the
-  `/24` by unicast, keeping only hosts that return a valid DVRIP response. (A
-  plain port scan is unreliable here — some routers/VPN endpoints ACK
-  connections for the whole subnet, so the sweep validates the DVRIP protocol,
-  not just an open port.) Adding a camera **by IP** always works too.
-- **Reliability** — if the tunnel connects then goes idle, set
-  `PersistentKeepalive = 25` on the peer and exclude both the WireGuard app and
-  iCSee from Android battery optimization. For smooth RTSP video, lower the
-  client `MTU` to ~`1280` (WireGuard's overhead otherwise silently drops large
-  video packets). Make sure the peer's `AllowedIPs` includes the camera subnet.
+Los cuatro comparten paquete (`com.clicktvdigital.vigia`) y firma: se pueden instalar uno sobre otro
+sin perder cámaras guardadas.
 
-## Build from source
+| APK | Para | ABI | Diferencias |
+|---|---|---|---|
+| `clickvigia-tv-fhd-armeabi-v7a.apk` | Android TV Full HD | armeabi-v7a | Modo TV: vista en vivo a pantalla completa, foco D-pad. |
+| `clickvigia-tvbox-hd-armeabi-v7a.apk` | TV Box HD | armeabi-v7a | Modo TV + perfil ligero: cámaras nuevas en sub-stream (SD). |
+| `clickvigia-phone-arm64-v8a.apk` | Celular moderno (64 bits) | arm64-v8a | Experiencia táctil completa, stream principal HD. |
+| `clickvigia-phone-armeabi-v7a.apk` | Celular antiguo (32 bits) | armeabi-v7a | Perfil ligero: cámaras nuevas en sub-stream. |
+
+Requisito: **Android 8.0 (API 26) o superior** en los cuatro (base mínima del proyecto). Android 5.1
+no es compatible por ahora: el cifrado de credenciales con Android Keystore AES-GCM exige API 23+ y el
+código usa APIs de Android 8 sin rutas alternativas; bajarlo requiere un porte aparte y pruebas en ese hardware.
+
+Los APK firmados salen del workflow **CI** como artefacto `click-vigia-release-apk`, junto con
+`SHA256SUMS.txt`. Compilación local de un perfil: `./gradlew assembleTvFhdRelease`
+(`TvboxHd`, `PhoneArm64`, `PhoneArmv7`).
+
+## Uso en el celular
+
+1. Conecta el celular a la misma red Wi-Fi que las cámaras.
+2. Abre CLICK VIGÍA y pulsa **Escanear red local**.
+3. Toca **Añadir** en la cámara encontrada, escribe su usuario/contraseña (muchas vienen como
+   `admin` sin contraseña) y guarda.
+4. Toca la cámara para verla en vivo. El icono de cuadrícula abre la vista multicámara.
+
+## Uso en Android TV y TV Box
+
+La app aparece en el lanzador de Android TV (banner propio) y no exige pantalla táctil,
+micrófono, cámara ni Bluetooth.
+
+| Tecla del control | Acción |
+|---|---|
+| ▲ ▼ ◀ ▶ | Mueve el foco; el elemento enfocado se resalta con un borde de color y se agranda ligeramente. |
+| OK | Abre la cámara, pulsa el botón o, en la cuadrícula, abre en pantalla completa la cámara que se está reproduciendo. |
+| OK en vivo a pantalla completa | Cambia de modo: **PTZ → Zoom → Encuadre → Controles**. Un aviso con borde neón indica el modo activo. |
+| ▲ ▼ ◀ ▶ en modo PTZ | Mueven la cámara: mantener pulsado = movimiento continuo, soltar = parar. |
+| ▲ ▶ / ▼ ◀ en modo Zoom | Acercar / alejar (zoom digital hasta 5×). CH+ / CH− también hacen zoom en cualquier modo. |
+| ▲ ▼ ◀ ▶ en modo Encuadre | Desplazan la imagen ampliada. |
+| Controles | Reconectar, calidad FHD/HD, audio, presets, grabar, ajustes. El pad PTZ en pantalla también responde: enfoca una flecha y mantén OK. |
+| ▶❚❚ (si el mando lo tiene) | Reconectar el vídeo. |
+| ATRÁS | En vivo: sale de pantalla completa a los controles; otra vez, vuelve a la lista. |
+
+- En la **cuadrícula**, al mover el foco sobre una cámara empieza a reproducirse; OK la abre a
+  pantalla completa.
+- En el televisor, la vista en vivo se abre directamente **a pantalla completa**.
+- Vídeo en TV de baja latencia: buffer corto (0,5 s para empezar), decodificador HEVC por hardware
+  y paso automático al sub-stream si el stream principal se atasca 3 veces en un minuto.
+- El foco es un **anillo neón cian** (sin rellenos morados de Material). La interfaz está en dp, así
+  que escala igual en Full HD 1920×1080 (TV, 320 dpi) y en HD 1280×720 (TV Box): ~960×540 dp.
+- Instalación: `adb connect <ip-del-tv>:5555` y `adb install -r clickvigia-tv-fhd-armeabi-v7a.apk`
+  (o el de TV Box).
+
+## Privacidad y seguridad
+
+- Sin nube, sin cuentas, sin Firebase ni analítica. Solo tráfico local hacia tus cámaras.
+- Credenciales cifradas con AES-GCM mediante Android Keystore; nunca en texto plano.
+- Las URL RTSP se enmascaran en registros y diagnósticos.
+- El repositorio no contiene claves, contraseñas, tokens ni almacenes de firma: la firma de las
+  versiones de producción la aporta GitHub Actions mediante *Secrets*.
+- Más detalles en [`SECURITY.md`](SECURITY.md).
+
+## Compilación
+
+Requisitos: JDK 17 y Android SDK 36.
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug
-# → app/build/outputs/apk/debug/app-debug.apk
+./gradlew testPhoneArm64DebugUnitTest assemblePhoneArm64Debug
+# → app/build/outputs/apk/phoneArm64/debug/app-phoneArm64-debug.apk
 ```
 
-Requirements: JDK 17, Android SDK 36. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
-runs the unit tests, lint, and a debug assemble on every push and PR.
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): APK debug, pruebas unitarias (registro por test, límite de 10 min; si la cuota de artefactos está llena, la subida no bloquea la verificación) y,
+  en el repositorio propio, los 4 APK Release firmados con la clave permanente
+  (`CLICK_VIGIA_KEYSTORE_B64`, `CLICK_VIGIA_STORE_PASSWORD`, `CLICK_VIGIA_KEY_ALIAS`,
+  `CLICK_VIGIA_KEY_PASSWORD`). Sin esos *Secrets* (por ejemplo en un fork) el Release no se firma.
+- Identificador Android: `com.clicktvdigital.vigia`. Namespace Kotlin heredado:
+  `com.voidnullvalue.icseelocal`.
+- **Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): solo manual
+  (*Run workflow*): compila los 4 perfiles firmados, comprueba que comparten certificado, genera
+  `SHA256SUMS.txt` y crea/actualiza el Release `v<versionName>`. Un push a `main` nunca publica nada.
+- Compilar en ARM64 (Termux/proot): ver [`BUILDING_IN_PROOT.md`](BUILDING_IN_PROOT.md).
+- Pruebas contra hardware real: parámetros en `local-test.properties` (ignorado por git;
+  plantilla en `local-test.properties.example`). Ver [`TESTING.md`](TESTING.md).
 
-Developing on ARM64 (Termux/proot)? See [`BUILDING_IN_PROOT.md`](BUILDING_IN_PROOT.md)
-for the aapt2-under-QEMU toolchain. Live-probe credentials go in the gitignored
-`local-test.properties` (see `local-test.properties.example`).
-
-## Architecture
+## Arquitectura
 
 ```
 app/src/main/kotlin/com/voidnullvalue/icseelocal/
-  ui/          Compose screens + ViewModels (camera list, settings, live, diagnostics, BLE,
-               device management, generic config editor, image settings, recordings) + theme
-  model/       CameraDescriptor, ConnectionState state machine
-  discovery/   UDP beacon probe/parsing, multicast lock
-  dvrip/       20-byte header framing, frame assembler, TCP transport, message-id catalog
-  crypto/      Sofia password hash, RSA public-key parsing, AES SessionCrypto
-  config/      Generic named-config get/set channel, field constraint metadata, field docs
-  session/     Login negotiator, session manager, keepalive, reconnect backoff, command channel
-  ptz/         OPPTZControl JSON builder, press-and-hold controller
-  video/       RTSP player, media stream reassembly, snapshot capture, recorded-clip download + HEVC→MP4 remux
-  audio/       G.711 A-law codec, talk-frame wrapping, microphone capture, talk controller
-  avtalk/      Phone-camera HEVC source, AVTalk control/media client, frame wrappers, live broadcaster
-  ble/         BLE scanner (manufacturer-data beacon match), pairing/Wi-Fi provisioning client + codec
-  storage/     Keystore-backed credential storage, DataStore for non-sensitive prefs
+  ui/          Pantallas Compose + ViewModels (lista, cuadrícula, ajustes, vivo, diagnóstico, BLE,
+               gestión del equipo, editor de configuración, imagen, grabaciones) + foco para TV
+  discovery/   Aviso NETIP UDP, barrido NETIP, escáner LAN (RTSP/ONVIF/WS-Discovery)
+  dvrip/       Tramas de 20 bytes, ensamblador, transporte TCP, catálogo de mensajes
+  crypto/      Hash Sofia, clave RSA, AES de sesión
+  session/     Inicio de sesión, keepalive, reconexión, canal de comandos
+  video/       Reproductor RTSP y rutas de URL, capturas, grabación, descarga/remux de clips
+  audio/       G.711 A-law, micrófono, habla
+  avtalk/      Envío de cámara/micrófono del teléfono a cámaras con pantalla
+  ble/         Emparejamiento y aprovisionamiento Wi-Fi por Bluetooth
+  ptz/         Control PTZ y presets
+  storage/     Credenciales en Keystore, DataStore para datos no sensibles
 ```
 
-## Documentation
+La familia NETIP/DVRIP (`ICSEE_DVRIP`) es el núcleo con control completo. La arquitectura separa
+protocolos por capacidades para añadir otras familias (V380 `8800`, ONVIF completo, HTTP/MJPEG)
+sin romper las existentes.
 
-| Doc | What's in it |
+## Documentación técnica
+
+| Documento | Contenido |
 |---|---|
-| [`PROTOCOL_NOTES.md`](PROTOCOL_NOTES.md) | The evidence — pcap + live findings, with exact bytes |
-| [`PROTOCOL_STATUS.md`](PROTOCOL_STATUS.md) | Feature-by-feature verified/blocked status |
-| [`AVTALK.md`](AVTALK.md) | Verified phone-to-camera AVTalk flow, media framing, orientation behavior, and contributor credit |
-| [`PASSWORD_CHANGE_RE.md`](PASSWORD_CHANGE_RE.md) | How credential change works on this firmware (via `ChangeRandomUser`, msg 1660 — the `ModifyPassword` variants that only ACK `Ret:100` don't stick) and why the backdoor makes it moot |
-| [`BUILDING_IN_PROOT.md`](BUILDING_IN_PROOT.md) | ARM64 toolchain setup details |
-| [`TESTING.md`](TESTING.md) | Unit tests + opt-in live hardware tests |
-| [`SECURITY.md`](SECURITY.md) | Threat model, the blank-`admin` backdoor finding, crypto/credential-storage choices |
+| [`GUIA_ESPANOL.md`](GUIA_ESPANOL.md) | Guía de ajustes y valores en español. |
+| [`PROTOCOL_NOTES.md`](PROTOCOL_NOTES.md) | Notas del protocolo DVRIP/Sofia verificadas byte a byte. |
+| [`PROTOCOL_STATUS.md`](PROTOCOL_STATUS.md) | Estado de cada función del protocolo. |
+| [`AVTALK.md`](AVTALK.md) | Protocolo AVTalk (teléfono → cámara). |
+| [`PASSWORD_CHANGE_RE.md`](PASSWORD_CHANGE_RE.md) | Cambio de contraseña por protocolo. |
+| [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md) | README técnico del proyecto original. |
+| [`docs/CONTINUAR_AQUI.md`](docs/CONTINUAR_AQUI.md) | Estado del desarrollo y próximos pasos. |
+| [`AGENTS.md`](AGENTS.md) | Reglas de trabajo del repositorio. |
 
-## What's deliberately not here
+## Flujo de desarrollo
 
-No iCSee/XMEye/JFTech cloud SDK, no Firebase, no analytics/ads SDKs, no
-Flutter/React Native/WebView wrapper, no custom crypto primitives, and no
-hardcoded credentials.
+- Rama de desarrollo: `clicktv-desarrollo`; repositorio propio: `clicktvdigital/CLICK-VIGIA`.
+- `origin` apunta al proyecto original y solo se usa como upstream: nunca recibe nuestros cambios.
+- Las compilaciones Android se hacen en GitHub Actions. Un workflow de continuidad exige actualizar
+  este README y `docs/CONTINUAR_AQUI.md` cuando cambia código o configuración.
 
-## License
+## Herramientas empleadas
 
-[MIT](LICENSE) © 2026 |VOID|
+| Herramienta | Uso en el proyecto |
+|---|---|
+| Android SDK 36, Gradle 9 / AGP 9, Kotlin 2.4, Jetpack Compose, Media3 | Compilación, interfaz y reproducción RTSP. |
+| GitHub Actions | CI (APK debug, 4 perfiles firmados, pruebas unitarias con límite de tiempo) y Release manual con assets y SHA-256. |
+| GitHub Pages | Página de descargas en `docs/`. |
+| ADB | Instalación encima (`-r -d`) y verificación en celular, Android TV y TV Box; pruebas de red de solo lectura. |
+| `graphify` | Grafo de conocimiento del código (módulos, dependencias, comunidades) para el sondeo y el análisis de impacto. Salida local en `graphify-out/`, fuera de git. |
+| `jcodemunch-mcp` (jcode) | Índice de símbolos del código para localizar funciones y llamadas antes de cada cambio. |
+| Skills `replica-*` | Evaluadas al planificar; están pensadas para reconstruir apps de terceros y no aplicaban: no generaron código de este repositorio. |
+| Obtainium | Canal de actualización recomendado para usuarios finales. |
 
-For use with cameras you own or are authorized to control on your own network.
-DVRIP protocol details here were determined by observing traffic to/from a
-camera under the author's control.
+## Créditos y licencia
+
+CLICK VIGÍA se basa en **iCSee Local Control** de
+[voidnullvalue/Icsee-android](https://github.com/voidnullvalue/Icsee-android), publicado bajo
+licencia MIT (© 2026 |VOID|). Gracias a [@jericjan](https://github.com/jericjan) por la ingeniería
+inversa de AVTalk. Se conservan la licencia, la atribución y el historial originales.
+
+iCSee, XMEye, Xiongmai y demás marcas citadas pertenecen a sus respectivos dueños y se mencionan
+solo para indicar compatibilidad. CLICK VIGÍA no está afiliada a ellos.
+
+Licencia: [MIT](LICENSE).

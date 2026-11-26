@@ -46,6 +46,8 @@ class DvripConfigChannelTest {
         val serverJob = async(Dispatchers.IO) {
             server.soTimeout = 5000
             val client = server.accept()
+            // Never block forever on read if the test body fails before closing the transport.
+            client.soTimeout = 5000
             val input = client.getInputStream()
             val output = client.getOutputStream()
             repeat(10) {
@@ -78,11 +80,13 @@ class DvripConfigChannelTest {
         val commandChannel = DvripCommandChannel(transport, sessionId = 0x0Au, NullSessionCrypto)
         val configChannel = DvripConfigChannel(transport, commandChannel, sessionId = 0x0Au)
 
-        block(configChannel)
-
-        transport.close()
-        serverJob.cancel()
-        server.close()
+        try {
+            block(configChannel)
+        } finally {
+            transport.close()
+            serverJob.cancel()
+            server.close()
+        }
     }
 
     @Test
@@ -106,15 +110,12 @@ class DvripConfigChannelTest {
 
     @Test
     fun `setConfig round-trip reports success on Ret 100`() = runWithServer({ generalSetResponseJson }) { channel ->
-        val current = channel.getConfig("General.General")
-        // The real flow: setConfig is called with a value tree previously read via getConfig.
-        val result = channel.setConfig("General.General", kotlinx.serialization.json.buildJsonObject { })
-        assertTrue(result is ConfigResult.Failure) // server always answers generalSetResponseJson which lacks the "General.General" key
-        // The important, live-confirmed fact is that Ret:100 came back at all for a SET on this msgid;
-        // decode that directly since this fixture's response has no value payload (a real device response
-        // to a real SET similarly omits the value under most config names -- see class doc).
-        val ret = (result as ConfigResult.Failure).ret
-        assertEquals(100, ret)
+        // A real SET acknowledgement is just {"Name","Ret":100,"SessionID"} with no echoed value
+        // (live-confirmed). DvripConfigChannel treats that ack as success and returns the value it sent.
+        val sent = kotlinx.serialization.json.buildJsonObject { put("MachineName", kotlinx.serialization.json.JsonPrimitive("LocalHost")) }
+        val result = channel.setConfig("General.General", sent)
+        assertTrue("expected Success, got $result", result is ConfigResult.Success)
+        assertEquals(sent, (result as ConfigResult.Success).value)
     }
 
     @Test

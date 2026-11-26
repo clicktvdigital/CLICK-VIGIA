@@ -1,6 +1,15 @@
 package com.voidnullvalue.icseelocal.ui.devicemanagement
 
+import androidx.compose.material3.TextButton
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,10 +17,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,15 +32,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.East
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.West
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -58,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +86,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -95,24 +115,29 @@ fun PlaybackBrowserScreen(
 
     val all = state.recordings.orEmpty()
     val dayKeys = remember(all) { all.map { it.dayKey }.distinct().sortedDescending() }
-    val selectedDay = state.selectedRecordingDay ?: dayKeys.firstOrNull()
+    val today = remember { LocalDate.now() }
+    val selectedDay = state.selectedRecordingDay ?: dayKeys.firstOrNull() ?: today.toString()
+    var showEventPhotos by remember { mutableStateOf(false) }
+    val canGoNext = remember(selectedDay, today) {
+        runCatching { LocalDate.parse(selectedDay).isBefore(today) }.getOrDefault(false)
+    }
     val dayClips = remember(all, selectedDay) {
         all.filter { it.dayKey == selectedDay }.sortedByDescending { it.endTime.ifBlank { it.beginTime } }
     }
 
-    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Recordings", onBack = onBack) { padding ->
+    com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = "Grabaciones", onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 Button(onClick = { viewModel.loadAllRecordings() }, enabled = !state.recordingsQuerying) {
-                    Text(if (state.recordingsQuerying) "Loading…" else "Refresh")
+                    Text(if (state.recordingsQuerying) "Cargando…" else "Actualizar")
                 }
                 OutlinedButton(onClick = { viewModel.setCameraClock() }, enabled = !state.busy) {
-                    Text("Set clock")
+                    Text("Ajustar hora")
                 }
             }
             state.deviceTime?.let {
                 Text(
-                    "Camera clock: $it",
+                    "Hora de la cámara: $it",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
@@ -125,18 +150,48 @@ fun PlaybackBrowserScreen(
                 Text("Error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
             }
 
-            if (state.recordingsQuerying) {
-                CircularProgressIndicator(Modifier.padding(top = 16.dp))
-                return@Column
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                IconButton(onClick = viewModel::previousRecordingDay) {
+                    Icon(Icons.Default.West, "Día anterior")
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(recordingDayLabelLong(selectedDay), fontWeight = FontWeight.SemiBold)
+                    Text(selectedDay, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = viewModel::nextRecordingDay, enabled = canGoNext) {
+                    Icon(Icons.Default.East, "Día siguiente")
+                }
+                OutlinedButton(onClick = viewModel::todayRecordingDay) { Text("Hoy") }
             }
 
-            if (all.isEmpty()) {
-                Text("No recordings on the SD card.", modifier = Modifier.padding(top = 16.dp))
-                return@Column
+            if (state.recordingsQuerying) {
+                Row(
+                    Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Consultando $selectedDay…", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            if (!state.recordingsQuerying && dayClips.isEmpty()) {
+                Text(
+                    "No hay grabaciones para este día. Usa ← o → para consultar otro día.",
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Text(
-                "Days",
+                "Días con grabaciones cargadas",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
             )
@@ -158,12 +213,12 @@ fun PlaybackBrowserScreen(
             }
 
             Text(
-                selectedDay?.let { "Timeline · $it · ${dayClips.size} clip(s)" } ?: "Timeline",
+                "Línea de tiempo · $selectedDay · ${dayClips.size} grabación(es)",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
             )
 
-            if (selectedDay != null) {
+            if (dayClips.isNotEmpty()) {
                 RecordingDayTimeline(
                     day = selectedDay,
                     clips = dayClips,
@@ -173,9 +228,41 @@ fun PlaybackBrowserScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     onClipClick = viewModel::playClip,
+                    onTimeSelected = viewModel::selectPlaybackTime,
                 )
+
+                state.dvrSelectedTime?.let { selected ->
+                    val resolved = state.dvrSelectedClip
+                    Text(
+                        if (resolved != null)
+                            "DVR: $selected · ${timeOnly(resolved.beginTime)} → ${timeOnly(resolved.endTime)}"
+                        else
+                            "DVR: $selected · sin grabación",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
 
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showEventPhotos) OutlinedButton(onClick = { showEventPhotos = false }) { Text("Videos") }
+                else Button(onClick = { showEventPhotos = false }) { Text("Videos") }
+                if (showEventPhotos) Button(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
+                else OutlinedButton(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
+            }
+            if (showEventPhotos) {
+                Text(
+                    "Toca un evento para ver su imagen y comprobar la calidad antes de guardar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 7.dp),
+                )
+            }
+            val visibleClips = if (showEventPhotos) dayClips.filter { it.hasActivity } else dayClips
             LazyColumn(
                 Modifier
                     .fillMaxWidth()
@@ -183,18 +270,35 @@ fun PlaybackBrowserScreen(
                     .padding(top = 12.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(dayClips, key = { it.fileName + it.beginTime }) { clip ->
+                items(visibleClips, key = { it.fileName + it.beginTime }) { clip ->
                     ClipRow(
                         clip = clip,
                         downloading = state.downloadingClip == clip.fileName,
                         progressBytes = if (state.downloadingClip == clip.fileName) state.downloadProgressBytes else 0,
                         busy = state.downloadingClip != null || state.playBuffering,
-                        onPlay = { viewModel.playClip(clip) },
+                        onPlay = { if (showEventPhotos) viewModel.openEventPhoto(clip) else viewModel.playClip(clip) },
                         onDownload = { viewModel.downloadClip(clip) },
+                        photoMode = showEventPhotos,
+                        onPhoto = { viewModel.openEventPhoto(clip) },
                     )
                 }
             }
         }
+    }
+
+    if (state.photoEventClip != null) {
+        EventPhotoPreviewDialog(
+            title = state.photoEventClip?.beginTime.orEmpty(),
+            previewPath = state.photoPreviewPath,
+            fullPath = state.photoFullPath,
+            savedUri = state.photoSavedUri,
+            resolution = state.photoResolution,
+            busy = state.photoBusy,
+            error = state.photoError,
+            onPrepare = viewModel::prepareEventPhoto,
+            onSave = viewModel::savePreparedEventPhoto,
+            onDismiss = viewModel::closeEventPhoto,
+        )
     }
 
     if (state.playBuffering || state.playUri != null || state.playError != null) {
@@ -207,6 +311,193 @@ fun PlaybackBrowserScreen(
             onDismiss = viewModel::clearPlayUri,
         )
     }
+
+    if (state.dvrPlaybackOpen && state.dvrSelectedClip != null) {
+        DirectDvrPlaybackDialog(
+            title = state.dvrSelectedTime.orEmpty(),
+            status = state.dvrPlaybackStatus,
+            videoAspectRatio = state.dvrPlaybackAspectRatio,
+            onSurfaceReady = viewModel::startDirectDvrPlayback,
+            onSurfaceDestroyed = {
+                viewModel.stopDirectDvrPlayback(close = false)
+            },
+            onDismiss = {
+                viewModel.stopDirectDvrPlayback(close = true)
+            },
+        )
+    }
+}
+
+/**
+ * Respect the phone's current orientation by default. The viewer's rotate
+ * button explicitly switches portrait/landscape even with auto-rotate off.
+ * Restore the caller's orientation request when the viewer closes.
+ */
+private data class PlaybackOrientationControl(
+    val isLandscape: Boolean,
+    val toggle: () -> Unit,
+)
+
+@Composable
+private fun rememberPlaybackOrientationControl(): PlaybackOrientationControl {
+    val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val activity = remember(context) { context.findHostActivity() }
+    DisposableEffect(activity) {
+        val original = activity?.requestedOrientation
+        onDispose {
+            if (activity != null && original != null) {
+                activity.requestedOrientation = original
+            }
+        }
+    }
+    val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+    return PlaybackOrientationControl(isLandscape = isLandscape) {
+        activity?.requestedOrientation = if (isLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+    }
+}
+
+@Composable
+private fun PlaybackRotationButton(
+    orientation: PlaybackOrientationControl,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = orientation.toggle,
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0x66000000)),
+    ) {
+        Icon(
+            Icons.Default.ScreenRotation,
+            contentDescription = if (orientation.isLandscape) "Ver en vertical" else "Ver en horizontal",
+            tint = Color.White,
+        )
+    }
+}
+
+private fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+private fun recordingDayLabelLong(day: String): String {
+    val date = runCatching { LocalDate.parse(day) }.getOrNull() ?: return day
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "Hoy"
+        today.minusDays(1) -> "Ayer"
+        else -> date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    }
+}
+
+@Composable
+private fun DirectDvrPlaybackDialog(
+    title: String,
+    status: String?,
+    videoAspectRatio: Float,
+    onSurfaceReady: (android.view.Surface) -> Unit,
+    onSurfaceDestroyed: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val playbackOrientation = rememberPlaybackOrientationControl()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            // DVR uses a SurfaceView (not PlayerView), so fit to the REAL frame
+            // aspect ratio without stretching 4:3/16:9 footage on wide phones.
+            val aspect = videoAspectRatio.takeIf { it in 0.5f..3f } ?: 16f / 9f
+            val availableAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+            val videoModifier = if (availableAspect > aspect) {
+                Modifier.fillMaxHeight().aspectRatio(aspect)
+            } else {
+                Modifier.fillMaxWidth().aspectRatio(aspect)
+            }
+            AndroidView(
+                factory = { context ->
+                    SurfaceView(context).apply {
+                        holder.addCallback(
+                            object : SurfaceHolder.Callback {
+                                override fun surfaceCreated(
+                                    holder: SurfaceHolder,
+                                ) {
+                                    onSurfaceReady(holder.surface)
+                                }
+
+                                override fun surfaceChanged(
+                                    holder: SurfaceHolder,
+                                    format: Int,
+                                    width: Int,
+                                    height: Int,
+                                ) = Unit
+
+                                override fun surfaceDestroyed(
+                                    holder: SurfaceHolder,
+                                ) {
+                                    onSurfaceDestroyed()
+                                }
+                            },
+                        )
+                    }
+                },
+                modifier = videoModifier.align(Alignment.Center),
+            )
+
+            Column(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(16.dp),
+            ) {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                status?.let {
+                    Text(
+                        it,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            PlaybackRotationButton(
+                orientation = playbackOrientation,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 68.dp),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0x66000000)),
+            ) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Cerrar DVR",
+                    tint = Color.White,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -215,8 +506,8 @@ private fun DayChip(day: String, count: Int, selected: Boolean, onClick: () -> U
         val parsed = LocalDate.parse(day)
         val today = LocalDate.now()
         when (parsed) {
-            today -> "Today"
-            today.minusDays(1) -> "Yesterday"
+            today -> "Hoy"
+            today.minusDays(1) -> "Ayer"
             else -> parsed.format(DateTimeFormatter.ofPattern("EEE MMM d"))
         }
     }.getOrDefault(day)
@@ -247,6 +538,8 @@ private fun ClipRow(
     busy: Boolean,
     onPlay: () -> Unit,
     onDownload: () -> Unit,
+    photoMode: Boolean = false,
+    onPhoto: () -> Unit = {},
 ) {
     Row(
         Modifier
@@ -289,14 +582,20 @@ private fun ClipRow(
                 }
                 if (downloading) {
                     Text(
-                        "Downloading… ${"%.1f".format(progressBytes / 1_000_000.0)} MB",
+                        "Descargando… ${"%.1f".format(progressBytes / 1_000_000.0)} MB",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
             }
-            Icon(Icons.Default.PlayArrow, "Play", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            if (!clip.isDownloaded) {
+            if (photoMode) {
+                IconButton(onClick = onPhoto) {
+                    Icon(Icons.Default.CameraAlt, "Ver foto previa del evento", tint = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                Icon(Icons.Default.PlayArrow, "Reproducir", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            }
+            if (!photoMode && !clip.isDownloaded) {
                 IconButton(
                     onClick = onDownload,
                     enabled = !busy || downloading,
@@ -304,13 +603,13 @@ private fun ClipRow(
                     if (downloading) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.CloudDownload, "Download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Default.CloudDownload, "Guardar evidencia FHD original", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            } else {
+            } else if (!photoMode) {
                 Icon(
                     Icons.Default.CheckCircle,
-                    "Saved",
+                    "Guardado",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .padding(12.dp)
@@ -326,7 +625,7 @@ private fun ThumbBox(clip: RecordedFile) {
     val bitmap = remember(clip.thumbPath) {
         clip.thumbPath?.let { path ->
             val f = File(path)
-            if (f.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null
+            if (f.exists()) BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() else null
         }
     }
     Box(
@@ -344,6 +643,91 @@ private fun ThumbBox(clip: RecordedFile) {
     }
 }
 
+/** Quick cached preview first; full-res JPEG is decoded only when requested. */
+@Composable
+internal fun EventPhotoPreviewDialog(
+    title: String,
+    previewPath: String?,
+    fullPath: String?,
+    savedUri: String?,
+    resolution: String?,
+    busy: Boolean,
+    error: String?,
+    onPrepare: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val photoOrientation = rememberPlaybackOrientationControl()
+    var showOriginInfo by remember { mutableStateOf(false) }
+    val bmp = remember(previewPath, fullPath) {
+        (fullPath ?: previewPath)?.let { path ->
+            if (File(path).isFile) {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, options)
+                options.inJustDecodeBounds = false
+                options.inSampleSize = maxOf(1, (maxOf(options.outWidth, options.outHeight) + 1439) / 1440)
+                BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+            } else null
+        }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Foto de evento · $title", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                PlaybackRotationButton(photoOrientation)
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Cerrar foto") }
+            }
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bmp != null) Image(bmp, "Fotograma de evento", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                else if (busy) CircularProgressIndicator()
+                else Text("Sin vista previa", color = Color.White)
+            }
+            Text(
+                resolution ?: "Vista previa del evento · Calidad por comprobar",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = { showOriginInfo = !showOriginInfo }) {
+                Text(if (showOriginInfo) "Ocultar información de la imagen" else "Origen y calidad de la imagen")
+            }
+            if (showOriginInfo) {
+                Text(
+                    "La vista previa procede de la grabación. Al pulsar Preparar foto extraemos " +
+                        "un fotograma del video principal y medimos su resolución; no se amplía artificialmente. " +
+                        "La descarga de fotografías de alarma independientes de esta cámara aún no está confirmada.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            if (savedUri != null) Text("Fotografía guardada en Galería / Guardados.", color = MaterialTheme.colorScheme.primary)
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (fullPath == null) {
+                    Button(onClick = onPrepare, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text("Preparar foto del video")
+                    }
+                } else {
+                    Button(onClick = onSave, enabled = !busy && savedUri == null, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (savedUri == null) "Guardar JPEG" else "Guardado")
+                    }
+                }
+            }
+        }
+    }
+}
+
 @UnstableApi
 @Composable
 fun ClipPlayerDialog(
@@ -354,6 +738,7 @@ fun ClipPlayerDialog(
     error: String?,
     onDismiss: () -> Unit,
 ) {
+    val playbackOrientation = rememberPlaybackOrientationControl()
     val context = LocalContext.current
     var playerError by remember { mutableStateOf<String?>(null) }
     var speedIndex by remember {
@@ -422,6 +807,7 @@ fun ClipPlayerDialog(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             this.player = player
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             useController = true
                             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                         }
@@ -437,15 +823,15 @@ fun ClipPlayerDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     CircularProgressIndicator(color = Color.White)
-                    Text("Loading recording…", color = Color.White, fontWeight = FontWeight.Medium)
+                    Text("Cargando grabación…", color = Color.White, fontWeight = FontWeight.Medium)
                     Text(
-                        "Waiting for a complete remux before play",
+                        "Preparando el video para reproducir",
                         color = Color.White.copy(0.65f),
                         fontSize = 12.sp,
                     )
                     if (progressBytes > 0) {
                         Text(
-                            "%.1f MB received".format(progressBytes / 1e6),
+                            "%.1f MB recibidos".format(progressBytes / 1e6),
                             color = Color.White.copy(0.7f),
                             fontSize = 12.sp,
                         )
@@ -472,6 +858,12 @@ fun ClipPlayerDialog(
                         .padding(start = 16.dp, top = 20.dp),
                 )
             }
+            PlaybackRotationButton(
+                orientation = playbackOrientation,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 120.dp),
+            )
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
@@ -480,7 +872,7 @@ fun ClipPlayerDialog(
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0x66000000)),
             ) {
-                Icon(Icons.Default.Close, "Close", tint = Color.White)
+                Icon(Icons.Default.Close, "Cerrar", tint = Color.White)
             }
 
             if (uri != null && !buffering) {
@@ -495,7 +887,7 @@ fun ClipPlayerDialog(
                             .clip(RoundedCornerShape(20.dp))
                             .background(Color(0x66000000)),
                     ) {
-                        Icon(Icons.Default.Settings, "Playback settings", tint = Color.White)
+                        Icon(Icons.Default.Settings, "Ajustes de reproducción", tint = Color.White)
                     }
                     DropdownMenu(
                         expanded = settingsOpen,
@@ -505,7 +897,7 @@ fun ClipPlayerDialog(
                             .background(Color(0xFF1F2937)),
                     ) {
                         Text(
-                            "Volume",
+                            "Volumen",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -521,7 +913,7 @@ fun ClipPlayerDialog(
                                 Icon(
                                     if (muted || volume <= 0.01f) Icons.AutoMirrored.Filled.VolumeOff
                                     else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = if (muted) "Unmute" else "Mute",
+                                    contentDescription = if (muted) "Activar sonido" else "Silenciar",
                                     tint = Color.White,
                                 )
                             }
@@ -536,7 +928,7 @@ fun ClipPlayerDialog(
                             )
                         }
                         Text(
-                            "Speed",
+                            "Velocidad",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -570,7 +962,7 @@ fun ClipPlayerDialog(
                             }
                         }
                         Text(
-                            "Range −4× … 4× · default 1×",
+                            "Intervalo −4× a 4× · normal: 1×",
                             color = Color.White.copy(0.55f),
                             fontSize = 10.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

@@ -1,3 +1,4 @@
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -15,17 +16,29 @@ fun liveTestValue(key: String, envKey: String): String {
     return System.getenv(envKey) ?: liveTestProps.getProperty(key) ?: ""
 }
 
+val clickVigiaKeystorePath = System.getenv("CLICK_VIGIA_KEYSTORE_PATH")
+val clickVigiaStorePassword = System.getenv("CLICK_VIGIA_STORE_PASSWORD")
+val clickVigiaKeyAlias = System.getenv("CLICK_VIGIA_KEY_ALIAS")
+val clickVigiaKeyPassword = System.getenv("CLICK_VIGIA_KEY_PASSWORD")
+
+val hasClickVigiaReleaseSigning = listOf(
+    clickVigiaKeystorePath,
+    clickVigiaStorePassword,
+    clickVigiaKeyAlias,
+    clickVigiaKeyPassword,
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.voidnullvalue.icseelocal"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.voidnullvalue.icseelocal"
+        applicationId = "com.clicktvdigital.vigia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "1.1.5"
+        versionCode = 48
+        versionName = "1.1.16-es.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -43,14 +56,62 @@ android {
         buildConfig = true
     }
 
+    // Cuatro perfiles de APK. Todos comparten applicationId y firma: se instalan
+    // como actualización unos de otros (adb install -r) y conservan los datos.
+    // Solo cambian la ABI nativa incluida y los ajustes por defecto de la interfaz.
+    flavorDimensions += "perfil"
+    productFlavors {
+        create("tvFhd") {
+            dimension = "perfil"
+            ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"tv-fhd\"")
+            buildConfigField("boolean", "PROFILE_TV", "true")
+            buildConfigField("boolean", "PROFILE_LITE", "false")
+        }
+        create("tvboxHd") {
+            dimension = "perfil"
+            ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"tvbox-hd\"")
+            buildConfigField("boolean", "PROFILE_TV", "true")
+            buildConfigField("boolean", "PROFILE_LITE", "true")
+        }
+        create("phoneArm64") {
+            dimension = "perfil"
+            isDefault = true
+            ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"phone-arm64-v8a\"")
+            buildConfigField("boolean", "PROFILE_TV", "false")
+            buildConfigField("boolean", "PROFILE_LITE", "false")
+        }
+        create("phoneArmv7") {
+            dimension = "perfil"
+            ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "CLICK_PROFILE", "\"phone-armeabi-v7a\"")
+            buildConfigField("boolean", "PROFILE_TV", "false")
+            buildConfigField("boolean", "PROFILE_LITE", "true")
+        }
+    }
+
+    signingConfigs {
+        if (hasClickVigiaReleaseSigning) {
+            create("clickVigiaRelease") {
+                storeFile = file(clickVigiaKeystorePath!!)
+                storePassword = clickVigiaStorePassword
+                keyAlias = clickVigiaKeyAlias
+                keyPassword = clickVigiaKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Sign the release build with the standard debug key so the produced
-            // app-release.apk is directly installable (sideload). Swap this for a
-            // real keystore/signingConfig when publishing through a store.
-            signingConfig = signingConfigs.getByName("debug")
+            // CLICK VIGIA Release: nunca usar firma debug.
+            // GitHub Actions proporciona la firma permanente mediante Secrets.
+            if (hasClickVigiaReleaseSigning) {
+                signingConfig = signingConfigs.getByName("clickVigiaRelease")
+            }
         }
         debug {
             isMinifyEnabled = false
@@ -113,4 +174,14 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+}
+
+// Pruebas unitarias: registrar cada test (para detectar cuál se cuelga en CI) y
+// cortar la tarea si supera 10 minutos en lugar de agotar el tiempo del job.
+tasks.withType<Test>().configureEach {
+    timeout.set(Duration.ofMinutes(10))
+    testLogging {
+        events("started", "passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

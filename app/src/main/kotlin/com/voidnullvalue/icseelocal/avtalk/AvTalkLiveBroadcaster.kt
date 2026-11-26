@@ -123,7 +123,7 @@ class AvTalkLiveBroadcaster(
             lifecycleMutex.withLock {
                 if (client != null || _state.value.starting) return@withLock
                 if (source?.isRunning != true) {
-                    updateState { it.copy(error = "Phone camera preview is not ready") }
+                    updateState { it.copy(error = "La vista previa del teléfono todavía no está lista") }
                     return@withLock
                 }
                 updateState {
@@ -138,7 +138,7 @@ class AvTalkLiveBroadcaster(
                 val credentials = try {
                     store.credentialsFor(camera.id) ?: CameraCredentials("", "")
                 } catch (t: Throwable) {
-                    updateState { it.copy(starting = false, error = "Could not read camera credentials: ${t.message}") }
+                    updateState { it.copy(starting = false, error = "No se pudieron leer los datos de acceso de la cámara: ${t.message}") }
                     return@withLock
                 }
                 val nextClient = AvTalkClient(
@@ -163,7 +163,7 @@ class AvTalkLiveBroadcaster(
                         it.copy(
                             starting = false,
                             broadcasting = false,
-                            error = "AVTalk start failed: ${t.message ?: t::class.java.simpleName}",
+                            error = if (t is kotlinx.coroutines.TimeoutCancellationException) "La cámara no respondió a AVTalk dentro del tiempo de espera. Comprueba que tenga pantalla y soporte AVTalk; también puede ser un problema de conexión." else "No se pudo iniciar AVTalk: ${t.message ?: t::class.java.simpleName}",
                         )
                     }
                 }
@@ -223,10 +223,10 @@ class AvTalkLiveBroadcaster(
                 it.copy(
                     previewStarting = false,
                     previewReady = false,
-                    error = "Phone camera failed: ${t.message ?: t::class.java.simpleName}",
+                    error = "Falló la cámara del teléfono: ${t.message ?: t::class.java.simpleName}",
                 )
             }
-            if (client != null) stopBroadcastLocked("Phone camera failed")
+            if (client != null) stopBroadcastLocked("Falló la cámara del teléfono")
         }
     }
 
@@ -267,7 +267,7 @@ class AvTalkLiveBroadcaster(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
-                scope.launch { handleNetworkFailure("Video send failed", t) }
+                scope.launch { handleNetworkFailure("Falló el envío de video", t) }
             }
         }
     }
@@ -291,7 +291,7 @@ class AvTalkLiveBroadcaster(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
-                scope.launch { handleNetworkFailure("Microphone/audio send failed", t) }
+                scope.launch { handleNetworkFailure("Falló el envío de audio", t) }
             }
         }
     }
@@ -316,7 +316,7 @@ class AvTalkLiveBroadcaster(
             it.copy(
                 stopping = false,
                 broadcasting = false,
-                error = reason ?: failure?.let { error -> "AVTalk stop failed: ${error.message}" },
+                error = reason ?: failure?.let { error -> "No se pudo detener AVTalk: ${error.message}" },
             )
         }
     }
@@ -329,10 +329,10 @@ class AvTalkLiveBroadcaster(
                 it.copy(
                     previewStarting = false,
                     previewReady = false,
-                    error = "Phone camera failed: ${failure.message ?: failure::class.java.simpleName}",
+                    error = "Falló la cámara del teléfono: ${failure.message ?: failure::class.java.simpleName}",
                 )
             }
-            if (client != null) stopBroadcastLocked("Phone camera failed")
+            if (client != null) stopBroadcastLocked("Falló la cámara del teléfono")
         }
     }
 

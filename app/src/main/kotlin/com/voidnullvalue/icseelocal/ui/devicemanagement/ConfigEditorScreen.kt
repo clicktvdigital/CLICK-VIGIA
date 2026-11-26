@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,15 +33,8 @@ import com.voidnullvalue.icseelocal.config.ConfigFieldDocs
 import com.voidnullvalue.icseelocal.config.ConfigMetadataCache
 
 /**
- * Generic editor for one named DVRIP config (Camera.Param, Detect.MotionDetect,
- * General.General, ...) -- see EditableJson.kt for why this is one reusable
- * screen rather than a bespoke UI per config name. This app navigates by
- * swapping Composables in a single Activity (no nested NavHost), so
- * `viewModel()` here resolves to the SAME [DeviceManagementViewModel] instance
- * [DeviceManagementScreen] already loaded (Compose's default ViewModel scoping
- * keys by class against the single Activity-level store) -- no manual
- * instance-passing needed, and this screen reads the config value that
- * screen already fetched rather than reconnecting.
+ * Editor for named DVRIP configs. Record and Detect.MotionDetect have dedicated
+ * UIs because their raw protocol structures are too technical for normal use.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,12 +50,18 @@ fun ConfigEditorScreen(
 
     LaunchedEffect(configName) {
         metadata = viewModel.getConfigMetadata(configName)
+        if (value == null) viewModel.refreshConfig(configName)
     }
 
     com.voidnullvalue.icseelocal.ui.components.AppScaffold(title = label, onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
             if (value == null) {
-                Text("Not available on this camera.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.busy) {
+                    CircularProgressIndicator(Modifier.padding(vertical = 12.dp))
+                    Text("Consultando configuración de la cámara…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text("La cámara no respondió a esta configuración. Vuelve atrás y entra de nuevo para reintentar.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             } else {
                 ConfigFieldDocs.configIntro(configName)?.let { intro ->
                     Surface(
@@ -78,19 +76,23 @@ fun ConfigEditorScreen(
                         }
                     }
                 }
-                val editable = remember(configName) { EditableJson.from(value) }
-                if (configName == "Record") {
-                    RecordScheduleEditor(editable)
-                } else {
-                    JsonEditorNode(name = label, node = editable, metadata = metadata)
+                val editable = remember(configName, value) { EditableJson.from(value) }
+                when (configName) {
+                    "Record" -> RecordScheduleEditor(
+                        root = editable,
+                        onApplyPreset = { viewModel.applyMotionOnlyRecordPreset(it) },
+                    )
+                    "Detect.MotionDetect" -> MotionDetectionEditor(editable)
+                    else -> JsonEditorNode(name = label, node = editable, metadata = metadata)
                 }
+                if (editable.hasInvalidInput()) Text("Revisa los campos marcados y los horarios antes de guardar.", color = MaterialTheme.colorScheme.error)
                 if (state.busy) CircularProgressIndicator(Modifier.padding(top = 16.dp))
                 state.errorMessage?.let { Text("Error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
                 state.statusMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
                 com.voidnullvalue.icseelocal.ui.components.GradientButton(
-                    text = "Save",
+                    text = "Guardar",
                     busy = state.busy,
-                    enabled = !state.busy,
+                    enabled = !state.busy && !editable.hasInvalidInput(),
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     onClick = { viewModel.saveConfig(configName, editable.toJsonElement()) },
                 )

@@ -24,3 +24,14 @@ tools/pcap/*.jsonl
 # OS
 .DS_Store
 __pycache__/
+
+# Respaldos locales, no publicar
+/backups/
+
+# Copias temporales de desarrollo
+*.bak_*
+
+# Índices locales de análisis y caches de Kotlin (no publicar)
+graphify-out/
+.kotlin/
+*.bak

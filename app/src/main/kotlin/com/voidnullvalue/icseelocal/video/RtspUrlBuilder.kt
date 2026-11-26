@@ -43,6 +43,35 @@ object RtspUrlBuilder {
         return "rtsp://$host:$port/user=$user&password=$pass&channel=$channel&stream=$streamIndex.sdp"
     }
 
+    /**
+     * Common RTSP paths of non-Xiongmai cameras (generic Chinese HiSilicon/ONVIF
+     * firmwares, Hikvision, Dahua, TP-Link and similar), in the standard
+     * `rtsp://user:pass@host:port/path` form. Only tried for cameras the LAN scan
+     * found without NETIP. [channel] is 1-based.
+     */
+    fun genericCandidates(
+        host: String,
+        port: Int = 554,
+        username: String,
+        password: String,
+        channel: Int = 1,
+        mainStream: Boolean = true,
+    ): List<String> {
+        val auth = if (username.isBlank() && password.isBlank()) "" else "${encodeComponent(username)}:${encodeComponent(password)}@"
+        val base = "rtsp://$auth$host:$port"
+        val ch = channel.coerceAtLeast(1)
+        val sub = if (mainStream) 0 else 1
+        return listOf(
+            "$base/onvif${sub + 1}",
+            "$base/${if (mainStream) 11 else 12}",
+            "$base/Streaming/Channels/${ch}0${sub + 1}",
+            "$base/cam/realmonitor?channel=$ch&subtype=$sub",
+            "$base/stream${sub + 1}",
+            "$base/live/ch0${ch - 1}_$sub",
+            "$base/",
+        )
+    }
+
     /** Percent-encode a path component; spaces as `%20` (not `+`). */
     internal fun encodeComponent(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")

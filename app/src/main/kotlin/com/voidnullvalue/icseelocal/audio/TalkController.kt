@@ -62,6 +62,7 @@ class TalkController(
     suspend fun start(scope: CoroutineScope, onError: (Throwable) -> Unit = {}, onFrameSent: (Int) -> Unit = {}) {
         try {
             controlScope = scope
+            Log.d("ICSEE_SEQ", "Talk START exact sequence=${sessionSequence.get()}")
             var framesSent = 0
             val t = DvripTransport(host, port, sequence = sessionSequence)
             t.connect()

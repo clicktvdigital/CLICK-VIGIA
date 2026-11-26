@@ -44,7 +44,7 @@ class SnapshotCapture(private val context: Context) {
         val bitmap = try {
             copySurface(surfaceView)
         } catch (e: Exception) {
-            return SnapshotResult.Failure("capture failed: ${e.message}")
+            return SnapshotResult.Failure("No se pudo capturar: ${e.message}")
         }
         return withContext(Dispatchers.IO) {
             try {
@@ -57,11 +57,11 @@ class SnapshotCapture(private val context: Context) {
     }
 
     private suspend fun copySurface(surfaceView: SurfaceView): Bitmap {
-        require(surfaceView.width > 0 && surfaceView.height > 0) { "surface has no size yet" }
+        require(surfaceView.width > 0 && surfaceView.height > 0) { "El video todavía no está listo para capturar" }
         val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
         val deferred = CompletableDeferred<Boolean>()
         PixelCopy.request(surfaceView, bitmap, { result -> deferred.complete(result == PixelCopy.SUCCESS) }, handler)
-        if (!deferred.await()) throw IllegalStateException("PixelCopy did not succeed")
+        if (!deferred.await()) throw IllegalStateException("No se pudo copiar la imagen del video")
         return bitmap
     }
 
@@ -84,26 +84,26 @@ class SnapshotCapture(private val context: Context) {
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: return SnapshotResult.Failure("MediaStore insert failed")
+            ?: return SnapshotResult.Failure("No se pudo crear la imagen en la galería")
         return try {
             val opened = resolver.openOutputStream(uri)?.use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out) }
-            if (opened != true) return SnapshotResult.Failure("could not write snapshot")
+            if (opened != true) return SnapshotResult.Failure("No se pudo escribir la captura")
             SnapshotResult.Success(uri.toString())
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
-            SnapshotResult.Failure("save failed: ${e.message}")
+            SnapshotResult.Failure("No se pudo guardar: ${e.message}")
         }
     }
 
     private fun saveViaLegacyFile(bitmap: Bitmap, filename: String): SnapshotResult {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "iCSeeLocalControl")
-        if (!dir.exists() && !dir.mkdirs()) return SnapshotResult.Failure("could not create $dir")
+        if (!dir.exists() && !dir.mkdirs()) return SnapshotResult.Failure("No se pudo crear la carpeta $dir")
         val file = File(dir, filename)
         return try {
             FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out) }
             SnapshotResult.Success(file.absolutePath)
         } catch (e: Exception) {
-            SnapshotResult.Failure("save failed: ${e.message}")
+            SnapshotResult.Failure("No se pudo guardar: ${e.message}")
         }
     }
 

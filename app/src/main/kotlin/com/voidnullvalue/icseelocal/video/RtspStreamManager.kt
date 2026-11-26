@@ -1,7 +1,12 @@
 package com.voidnullvalue.icseelocal.video
 
+import com.voidnullvalue.icseelocal.BuildConfig
+
 import android.content.Context
 import android.net.Uri
+import android.net.TrafficStats
+import android.os.Process
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
@@ -9,9 +14,13 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -67,17 +76,64 @@ class RtspStreamManager(context: Context) {
     private val _bitrateBps = MutableStateFlow(0L)
     val bitrateBps: StateFlow<Long> = _bitrateBps.asStateFlow()
 
+    /** Observed app-wide traffic per second (LAN + Internet, all sockets of this app).
+     * These are NOT the exclusive camera stream speed or ISP connection bandwidth.
+     * -1 means Android's UID counters are unsupported/unavailable.
+     */
+    private val _appReceiveBps = MutableStateFlow(-1L)
+    val appReceiveBps: StateFlow<Long> = _appReceiveBps.asStateFlow()
+    private val _appTransmitBps = MutableStateFlow(-1L)
+    val appTransmitBps: StateFlow<Long> = _appTransmitBps.asStateFlow()
+    private var lastAppRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
+    private var lastAppTxBytes = TrafficStats.getUidTxBytes(Process.myUid())
+    private var lastAppTrafficAt = SystemClock.elapsedRealtime()
+    private val appTrafficPoller = object : Runnable {
+        override fun run() {
+            if (released) return
+            val now = SystemClock.elapsedRealtime()
+            val rx = TrafficStats.getUidRxBytes(Process.myUid())
+            val tx = TrafficStats.getUidTxBytes(Process.myUid())
+            val elapsed = now - lastAppTrafficAt
+            // Independently sample the app: recordings/downloads can still transfer data
+            // when the live RTSP player is stopped or its UI is not rendering frames.
+            _appReceiveBps.value = calculateObservedBps(lastAppRxBytes, rx, elapsed)
+            _appTransmitBps.value = calculateObservedBps(lastAppTxBytes, tx, elapsed)
+            lastAppRxBytes = rx
+            lastAppTxBytes = tx
+            lastAppTrafficAt = now
+            mainHandler.postDelayed(this, 1_000L)
+        }
+    }
+
     private val _mainStream = MutableStateFlow(true)
     val mainStream: StateFlow<Boolean> = _mainStream.asStateFlow()
 
-    private val renderersFactory = DefaultRenderersFactory(appContext)
+    val liveAudioCapture = LiveAudioCapture()
+
+    private val renderersFactory = object : DefaultRenderersFactory(appContext) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioOutputPlaybackParameters: Boolean,
+        ): AudioSink {
+            val voiceClear = VoiceClearAudioProcessor()
+            val tee = TeeAudioProcessor(liveAudioCapture)
+            return DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(voiceClear, tee))
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                .build()
+        }
+    }
         .setEnableDecoderFallback(true)
         .setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             // Pixel 6's c2.exynos.hevc.decoder can advertise support for these
             // camera streams and then fail every graphic-block allocation with
             // codec error 0xe. Prefer Android's software HEVC implementation;
             // keep the platform's normal ordering for audio and other formats.
-            val selector = if (mimeType.equals("video/hevc", ignoreCase = true)) {
+            // TV/TV Box profiles (MStar/Amlogic/Rockchip, often armv7 with little RAM) keep
+            // the hardware HEVC decoder: software HEVC at FHD stutters there.
+            val selector = if (mimeType.equals("video/hevc", ignoreCase = true) && !BuildConfig.PROFILE_TV) {
                 MediaCodecSelector.PREFER_SOFTWARE
             } else {
                 MediaCodecSelector.DEFAULT
@@ -89,14 +145,41 @@ class RtspStreamManager(context: Context) {
      *  Constraints: minBufferMs >= bufferForPlaybackMs and
      *  minBufferMs >= bufferForPlaybackAfterRebufferMs (DefaultLoadControl asserts). */
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 750,
-            /* maxBufferMs = */ 2_500,
-            /* bufferForPlaybackMs = */ 250,
-            /* bufferForPlaybackAfterRebufferMs = */ 500,
-        )
+        .apply {
+            if (BuildConfig.PROFILE_TV) {
+                // TV: low-latency live buffer (screen is watched in real time, LAN is local).
+                setBufferDurationsMs(
+                    /* minBufferMs = */ 1_500,
+                    /* maxBufferMs = */ 5_000,
+                    /* bufferForPlaybackMs = */ 500,
+                    /* bufferForPlaybackAfterRebufferMs = */ 1_000,
+                )
+            } else {
+                setBufferDurationsMs(
+                    /* minBufferMs = */ 4_000,
+                    /* maxBufferMs = */ 12_000,
+                    /* bufferForPlaybackMs = */ 1_000,
+                    /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+                )
+            }
+        }
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
+
+    /** Rebuffer timestamps while live; on TV, 3 stalls in 60 s drop main -> sub stream. */
+    private val rebufferTimes = ArrayDeque<Long>()
+
+    private fun noteRebuffer() {
+        if (!BuildConfig.PROFILE_TV || !_mainStream.value) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        rebufferTimes.addLast(now)
+        while (rebufferTimes.isNotEmpty() && now - rebufferTimes.first() > 60_000L) rebufferTimes.removeFirst()
+        if (rebufferTimes.size >= 3) {
+            rebufferTimes.clear()
+            Log.i("CLICK_VIGIA_TV", "Rebuffering repeatedly on main stream; switching to sub-stream")
+            mainHandler.post { setMainStream(false) }
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -109,6 +192,7 @@ class RtspStreamManager(context: Context) {
                 }
                 Player.STATE_BUFFERING -> {
                     val current = _state.value
+                    if (current is RtspPlayerState.Live) noteRebuffer()
                     if (current is RtspPlayerState.Live || current is RtspPlayerState.Buffering) {
                         _state.value = RtspPlayerState.Buffering
                     } else if (current !is RtspPlayerState.Reconnecting) {
@@ -119,6 +203,10 @@ class RtspStreamManager(context: Context) {
                     // Handled by stop() / error path
                 }
             }
+        }
+
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            Log.i("ICSEE_FORMAT", "VIDEO_REAL=${videoSize.width}x${videoSize.height}")
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -179,6 +267,7 @@ class RtspStreamManager(context: Context) {
         val channel: Int,
         val mainStream: Boolean,
         val preferFactoryRtspAccount: Boolean,
+        val tryGenericPaths: Boolean = false,
     )
 
     private var attempts: List<Attempt> = emptyList()
@@ -188,6 +277,10 @@ class RtspStreamManager(context: Context) {
     private var released = false
     private var reconnectRunnable: Runnable? = null
     private var pendingSurfaceAttempt: Attempt? = null
+
+    init {
+        mainHandler.postDelayed(appTrafficPoller, 1_000L)
+    }
 
     fun setMuted(mute: Boolean) {
         _muted.value = mute
@@ -222,6 +315,7 @@ class RtspStreamManager(context: Context) {
             channel = s.channel,
             mainStream = main,
             preferFactoryRtspAccount = s.preferFactoryRtspAccount,
+            tryGenericPaths = s.tryGenericPaths,
         )
     }
 
@@ -235,29 +329,15 @@ class RtspStreamManager(context: Context) {
         channel: Int,
         mainStream: Boolean = true,
         preferFactoryRtspAccount: Boolean = false,
+        tryGenericPaths: Boolean = false,
     ) {
         if (released) return
         cancelReconnect()
         reconnectAttempt = 0
-        session = SessionParams(host, port, username, password, channel, mainStream, preferFactoryRtspAccount)
+        val params = SessionParams(host, port, username, password, channel, mainStream, preferFactoryRtspAccount, tryGenericPaths)
+        session = params
         _mainStream.value = mainStream
-        val creds = credentialOrder(username, password, preferFactoryRtspAccount)
-        val streamOrder = if (mainStream) listOf(true, false) else listOf(false)
-        attempts = buildList {
-            for (forceTcp in listOf(true, false)) {
-                for (useMain in streamOrder) {
-                    for ((user, pass) in creds) {
-                        add(
-                            Attempt(
-                                url = RtspUrlBuilder.build(host, port, user, pass, channel, useMain),
-                                forceTcp = forceTcp,
-                                mainStream = useMain,
-                            ),
-                        )
-                    }
-                }
-            }
-        }.distinctBy { it.url to it.forceTcp }
+        attempts = buildAttempts(params)
         attemptIndex = 0
         playAttempt(attempts.firstOrNull() ?: return)
     }
@@ -275,7 +355,42 @@ class RtspStreamManager(context: Context) {
             channel = s.channel,
             mainStream = s.mainStream,
             preferFactoryRtspAccount = s.preferFactoryRtspAccount,
+            tryGenericPaths = s.tryGenericPaths,
         )
+    }
+
+    /**
+     * Vendor (Xiongmai/NETIP) URLs first, exactly as before. Cameras found by the
+     * LAN scan WITHOUT NETIP also get the common generic RTSP paths (standard
+     * `user:pass@` form), TCP only, so a non-Xiongmai camera can still play
+     * without lengthening the cascade for the existing NETIP cameras.
+     */
+    private fun buildAttempts(s: SessionParams): List<Attempt> {
+        val creds = credentialOrder(s.username, s.password, s.preferFactoryRtspAccount)
+        val streamOrder = if (s.mainStream) listOf(true, false) else listOf(false)
+        return buildList {
+            for (forceTcp in listOf(true, false)) {
+                for (useMain in streamOrder) {
+                    for ((user, pass) in creds) {
+                        add(
+                            Attempt(
+                                url = RtspUrlBuilder.build(s.host, s.port, user, pass, s.channel, useMain),
+                                forceTcp = forceTcp,
+                                mainStream = useMain,
+                            ),
+                        )
+                    }
+                }
+            }
+            if (s.tryGenericPaths) {
+                val (user, pass) = creds.first()
+                for (useMain in streamOrder) {
+                    RtspUrlBuilder.genericCandidates(s.host, s.port, user, pass, s.channel, useMain).forEach { url ->
+                        add(Attempt(url = url, forceTcp = true, mainStream = useMain))
+                    }
+                }
+            }
+        }.distinctBy { it.url to it.forceTcp }
     }
 
     private fun credentialOrder(
@@ -375,23 +490,7 @@ class RtspStreamManager(context: Context) {
             if (released) return@Runnable
             reconnectAttempt = nextAttempt
             _state.value = RtspPlayerState.Reconnecting
-            val creds = credentialOrder(s.username, s.password, s.preferFactoryRtspAccount)
-            val streamOrder = if (s.mainStream) listOf(true, false) else listOf(false)
-            attempts = buildList {
-                for (forceTcp in listOf(true, false)) {
-                    for (useMain in streamOrder) {
-                        for ((user, pass) in creds) {
-                            add(
-                                Attempt(
-                                    url = RtspUrlBuilder.build(s.host, s.port, user, pass, s.channel, useMain),
-                                    forceTcp = forceTcp,
-                                    mainStream = useMain,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }.distinctBy { it.url to it.forceTcp }
+            attempts = buildAttempts(s)
             attemptIndex = 0
             playAttempt(attempts.firstOrNull() ?: return@Runnable)
         }
@@ -419,10 +518,13 @@ class RtspStreamManager(context: Context) {
         attemptIndex = 0
         reconnectAttempt = 0
         _state.value = RtspPlayerState.Idle
+        _bitrateBps.value = 0L
+        // Keep the traffic poller active: DVR playback and downloads may continue.
     }
 
     fun release() {
         released = true
+        mainHandler.removeCallbacks(appTrafficPoller)
         cancelReconnect()
         pendingSurfaceAttempt = null
         session = null
@@ -476,25 +578,17 @@ class RtspStreamManager(context: Context) {
     }
 
     private fun friendlyError(error: PlaybackException): String {
-        val parts = ArrayList<String>()
-        var t: Throwable? = error
-        var depth = 0
-        while (t != null && depth < 4) {
-            val m = t.message?.trim().orEmpty()
-            if (m.isNotEmpty() && parts.none { it.equals(m, ignoreCase = true) }) {
-                parts += m
-            }
-            t = t.cause
-            depth++
-        }
-        val detail = RtspUrlRedactor.redact(parts.joinToString(" — ").ifBlank { "RTSP playback error" })
+        // Keep the technical exception in Logcat for diagnostics, but never force
+        // raw English Media3 messages into the normal Spanish UI.
+        Log.w("ICSEE_RTSP", "Error de reproducción RTSP", error)
         return when {
             isDecoderCapabilityError(error) ->
-                "$detail — main stream resolution exceeds this phone's decoder; " +
-                    "set Stream to Sub in camera settings if this persists"
-            detail.contains("Source error", ignoreCase = true) && parts.size == 1 ->
-                "$detail (auth, SDP/HEVC params, or transport — try RTSP fallback / paste URL into VLC)"
-            else -> detail
+                "No se pudo decodificar el video de la cámara en este dispositivo. " +
+                    "Se intentó automáticamente el flujo de menor carga."
+            isAuthError(error) ->
+                "La cámara rechazó las credenciales de video RTSP."
+            else ->
+                "Se interrumpió el video de la cámara. La aplicación intentará reconectarlo automáticamente."
         }
     }
 

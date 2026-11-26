@@ -1,6 +1,13 @@
 package com.voidnullvalue.icseelocal.ui.live
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
+import com.voidnullvalue.icseelocal.diagnostics.AutoSupportPolicy
+import com.voidnullvalue.icseelocal.discovery.AndroidMulticastLockController
+import com.voidnullvalue.icseelocal.discovery.CameraDiscoveryClient
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -48,10 +55,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -143,6 +152,11 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _cruiseActive = MutableStateFlow(false)
     val cruiseActive: StateFlow<Boolean> = _cruiseActive.asStateFlow()
+    private val _cruiseIntervalSeconds = MutableStateFlow(10)
+    val cruiseIntervalSeconds: StateFlow<Int> = _cruiseIntervalSeconds.asStateFlow()
+    private var cruiseJob: Job? = null
+    /** True only when the camera firmware itself owns the running PTZ tour. */
+    private var firmwareTourActive = false
 
     private val _dayNightMode = MutableStateFlow(0) // 0 Auto, 1 Day, 2 Night
     val dayNightMode: StateFlow<Int> = _dayNightMode.asStateFlow()
@@ -180,6 +194,8 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
     @UnstableApi
     val bitrateBps: StateFlow<Long> = rtspPlayer.bitrateBps
+    val appReceiveBps: StateFlow<Long> = rtspPlayer.appReceiveBps
+    val appTransmitBps: StateFlow<Long> = rtspPlayer.appTransmitBps
 
     fun bindPlayerView(view: PlayerView?) {
         if (view == null) {
@@ -215,6 +231,74 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     @UnstableApi
     fun reconnectRtsp() = rtspPlayer.reconnect()
 
+    /**
+     * Card playback/download is exclusive with LIVE media on this camera.
+     *
+     * iCSee tears the preview stream down before opening SD-card playback instead of
+     * merely pausing rendering. Do the same here so RTSP, the auxiliary OPMonitor
+     * socket and their decoders do not compete with OPPlayBack/Download for camera
+     * bandwidth or Android codec memory. The authenticated control session stays up.
+     */
+    private var liveSuspendedForDvr = false
+
+    @UnstableApi
+    fun pauseLiveForDvr() {
+        if (liveSuspendedForDvr) return
+        liveSuspendedForDvr = true
+        stopListThumbUpdates()
+        stopTalk()
+        if (_recording.value) stopRecording()
+        cruiseJob?.cancel()
+        cruiseJob = null
+        _cruiseActive.value = false
+        videoStatsJob?.cancel()
+        videoStatsJob = null
+        videoController?.stop()
+        videoController = null
+        ptzController?.onScreenDisposed()
+        ptzController = null
+        // Force wireControllers() to build fresh media helpers after DVR finishes.
+        wiredSessionId = null
+        rtspPlayer.stop()
+    }
+
+    @UnstableApi
+    fun resumeLiveAfterDvr() {
+        if (!liveSuspendedForDvr) return
+        liveSuspendedForDvr = false
+        if (!inFocus) return
+        val found = _camera.value ?: return
+        viewModelScope.launch {
+            val credentials = try {
+                store.credentialsFor(found.id) ?: CameraCredentials("", "")
+            } catch (_: Exception) {
+                CameraCredentials("", "")
+            }
+            if (liveSuspendedForDvr || !inFocus) return@launch
+            try {
+                rtspPlayer.start(
+                    host = found.host,
+                    port = found.rtspPort,
+                    username = credentials.username,
+                    password = credentials.password,
+                    channel = found.channel + 1,
+                    mainStream = found.streamType == StreamType.MAIN,
+                    preferFactoryRtspAccount = found.rtspFallbackEnabled,
+                    tryGenericPaths = found.genericRtspPaths,
+                )
+            } catch (_: Exception) {
+                // DVR already closed; the normal RTSP reconnect action remains available.
+            }
+            if (liveSuspendedForDvr || !inFocus) {
+                rtspPlayer.stop()
+                return@launch
+            }
+            val auth = sessionManager?.state?.value as? ConnectionState.Authenticated
+            if (auth != null) wireControllers(found, auth)
+            if (playerViewRef?.get() != null) startListThumbUpdates(found.id)
+        }
+    }
+
     @UnstableApi
     fun setStreamType(type: StreamType) {
         val found = _camera.value ?: return
@@ -233,18 +317,106 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 channel = updated.channel + 1,
                 mainStream = type == StreamType.MAIN,
                 preferFactoryRtspAccount = updated.rtspFallbackEnabled,
+                tryGenericPaths = updated.genericRtspPaths,
             )
         }
     }
 
     fun toggleCruise() {
         if (_cruiseActive.value) {
-            stopTour()
-            _cruiseActive.value = false
-        } else {
-            startTour()
-            _cruiseActive.value = true
+            stopProgrammableCruise()
+            return
         }
+
+        val presets = _presetThumbPaths.value.keys
+            .filter { it in 1..4 }
+            .sorted()
+        if (presets.size < 2) {
+            _statusToast.value = "Guarda al menos 2 posiciones (1–4) para iniciar el recorrido"
+            return
+        }
+
+        cruiseJob?.cancel()
+        viewModelScope.launch {
+            // Preferred V19 path: program Uart.PTZTour and let the camera execute
+            // StartTour itself. If this config does not exist (Ret 607 is common),
+            // fall back to the existing app-driven preset cycle.
+            if (tryStartFirmwareTour(presets)) {
+                firmwareTourActive = true
+                _cruiseActive.value = true
+                _statusToast.value = "Recorrido guardado en la cámara · continúa sin mantener esta pantalla abierta"
+                return@launch
+            }
+            startLocalProgrammableCruise(presets)
+        }
+    }
+
+    private suspend fun tryStartFirmwareTour(presets: List<Int>): Boolean {
+        val manager = sessionManager ?: return false
+        val transport = manager.controlTransport ?: return false
+        val channel = manager.commandChannel ?: return false
+        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return false
+        val controller = ptzController ?: return false
+        val config = DvripConfigChannel(transport, channel, sid, getApplication())
+        val current = (config.getConfig("Uart.PTZTour") as? ConfigResult.Success)?.value as? JsonArray
+            ?: return false
+        if (current.isEmpty()) return false
+        val firstRoute = current.firstOrNull() as? JsonObject ?: return false
+        val patchedFirst = buildJsonObject {
+            firstRoute.forEach { (key, value) -> if (key != "Tour") put(key, value) }
+            put("Tour", buildJsonArray {
+                presets.forEach { preset ->
+                    add(buildJsonObject {
+                        put("Id", JsonPrimitive(preset))
+                        put("Name", JsonPrimitive("Preset $preset"))
+                        put("Time", JsonPrimitive(_cruiseIntervalSeconds.value))
+                    })
+                }
+            })
+        }
+        val patched = buildJsonArray {
+            add(patchedFirst)
+            for (i in 1 until current.size) add(current[i])
+        }
+        if (config.setConfig("Uart.PTZTour", patched) !is ConfigResult.Success) return false
+        controller.startTour()
+        return true
+    }
+
+    private fun startLocalProgrammableCruise(presets: List<Int>) {
+        firmwareTourActive = false
+        cruiseJob?.cancel()
+        _cruiseActive.value = true
+        _statusToast.value = "Firmware sin recorrido persistente · modo local: ${presets.joinToString(" → ")} · cada ${_cruiseIntervalSeconds.value}s"
+        cruiseJob = viewModelScope.launch {
+            var index = 0
+            while (isActive && _cruiseActive.value) {
+                val controller = ptzController ?: break
+                controller.gotoPreset(presets[index])
+                index = (index + 1) % presets.size
+                delay(_cruiseIntervalSeconds.value * 1000L)
+            }
+            _cruiseActive.value = false
+        }
+    }
+
+    fun cycleCruiseInterval() {
+        _cruiseIntervalSeconds.value = when (_cruiseIntervalSeconds.value) {
+            5 -> 10
+            10 -> 30
+            30 -> 60
+            else -> 5
+        }
+        _statusToast.value = "Recorrido: ${_cruiseIntervalSeconds.value}s por posición"
+    }
+
+    private fun stopProgrammableCruise() {
+        cruiseJob?.cancel()
+        cruiseJob = null
+        if (firmwareTourActive) ptzController?.stopTour()
+        firmwareTourActive = false
+        _cruiseActive.value = false
+        _statusToast.value = "Recorrido detenido"
     }
 
     fun zoomIn() = ptzController?.onPointerDown(PtzCommand.ZOOM_TILE, _speedStep.value)
@@ -253,7 +425,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleLight() {
         val manager = sessionManager ?: run {
-            _statusToast.value = "Connect to camera to change lights"
+            _statusToast.value = "Conecta la cámara para cambiar la iluminación"
             return
         }
         val transport = manager.controlTransport ?: return
@@ -263,15 +435,16 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             val config = DvripConfigChannel(transport, channel, sid, getApplication())
             val param = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
             val paramEx = (config.getConfig("Camera.ParamEx") as? ConfigResult.Success)?.value
-            val caps = CameraLighting.probe(param, paramEx)
+            val whiteLight = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+            val caps = CameraLighting.probe(param, paramEx, whiteLight)
             _lightingCaps.value = caps
             if (!caps.hasAnyLightControl) {
-                _statusToast.value = "This camera has no light controls (checked WhiteLight, DayNightSwitch, DayNightColor)"
+                _statusToast.value = "No se encontraron controles de iluminación compatibles en esta cámara"
                 return@launch
             }
-            val result = CameraLighting.toggle(param, paramEx)
+            val result = CameraLighting.toggle(param, paramEx, whiteLight)
             if (result == null) {
-                _statusToast.value = "Could not update light settings"
+                _statusToast.value = "No se pudieron actualizar los ajustes de iluminación"
                 return@launch
             }
             when (config.setConfig(result.configName, result.patched)) {
@@ -281,7 +454,166 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                     result.caps.dayNightMode?.let { _dayNightMode.value = it }
                     _statusToast.value = result.statusLabel
                 }
-                is ConfigResult.Failure -> _statusToast.value = "Light set failed"
+                is ConfigResult.Failure -> _statusToast.value = "No se pudo cambiar la iluminación"
+            }
+        }
+    }
+
+    private var doubleLightBusy = false
+
+    fun enableDoubleLight() = setLightingMode(CameraLighting.Mode.INTELLIGENT)
+
+    fun setLightingMode(mode: CameraLighting.Mode) {
+        if (doubleLightBusy) return
+        val manager = sessionManager ?: run {
+            _statusToast.value = "Conecta la cámara para cambiar la iluminación"
+            return
+        }
+        val transport = manager.controlTransport ?: run {
+            _statusToast.value = "El control está desconectado. Espera a que termine la pausa de seguridad; el video puede seguir funcionando."
+            return
+        }
+        val channel = manager.commandChannel ?: run {
+            _statusToast.value = "El canal de control DVRIP todavía no está disponible."
+            return
+        }
+        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: run {
+            _statusToast.value = "Espera a que la sesión de control esté autenticada antes de cambiar la iluminación."
+            return
+        }
+        doubleLightBusy = true
+        viewModelScope.launch {
+            try {
+                val config = DvripConfigChannel(transport, channel, sid, getApplication())
+                val info = (config.getInfo("SystemInfo") as? ConfigResult.Success)?.value as? JsonObject
+                val hardware = (info?.get("HardWare") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                val firmware = (info?.get("SoftWareVersion") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                if (hardware != "XM530_R80X20-PQ_8M" ||
+                    firmware != "V5.00.R02.00030695.10010.344506.0000000") {
+                    _statusToast.value = "Este selector requiere el modelo y firmware verificados de tu cámara"
+                    return@launch
+                }
+                val param = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
+                val white = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+                val settings = CameraLighting.prepareMode(param, white, mode)
+                if (settings == null) {
+                    _statusToast.value = "No se pudieron leer los ajustes necesarios de iluminación"
+                    return@launch
+                }
+                if (!CameraLighting.matchesMode(param, white, mode)) {
+                    if (config.setConfig("Camera.Param", settings.param) !is ConfigResult.Success) {
+                        _statusToast.value = "No se confirmó el cambio de modo de imagen. Vuelve a consultar la cámara"
+                        return@launch
+                    }
+                    if (config.setConfig("Camera.WhiteLight", settings.whiteLight) !is ConfigResult.Success) {
+                        _statusToast.value = "Cambio incompleto: modo de imagen enviado, pero falló el ajuste de luz. Vuelve a seleccionar un modo"
+                        return@launch
+                    }
+                }
+                val savedParam = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
+                val savedWhite = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+                if (savedParam == null || savedWhite == null) {
+                    _statusToast.value = "No se pudo verificar la configuración. Vuelve a consultar la cámara"
+                    return@launch
+                }
+                val caps = CameraLighting.probe(savedParam, null, savedWhite)
+                _lightingCaps.value = caps
+                caps.dayNightMode?.let { _dayNightMode.value = it }
+                // Automatic mode does not imply that the physical LEDs are currently on.
+                _lightOn.value = caps.whiteLightMode?.equals("Open", ignoreCase = true) == true
+                _statusToast.value = if (CameraLighting.matchesMode(savedParam, savedWhite, mode)) {
+                    when (mode) {
+                        CameraLighting.Mode.WHITE -> "Modo Color guardado. Comprueba los LED: este encendido aún no está verificado en tu modelo"
+                        CameraLighting.Mode.INFRARED -> "Modo Infrarrojo guardado"
+                        CameraLighting.Mode.INTELLIGENT -> "Modo Automático guardado: doble luz por detección"
+                    }
+                } else {
+                    "La cámara no conservó el modo solicitado. Comprueba el estado antes de reintentar"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _statusToast.value = "No se pudo completar el cambio de iluminación. Comprueba la conexión"
+            } finally {
+                doubleLightBusy = false
+            }
+        }
+    }
+
+    fun setWhiteLightMode(workMode: String) {
+        val manager = sessionManager ?: return
+        val transport = manager.controlTransport ?: return
+        val channel = manager.commandChannel ?: return
+        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
+        viewModelScope.launch {
+            val config = DvripConfigChannel(transport, channel, sid, getApplication())
+            val whiteLight = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+            val result = CameraLighting.setDirectWhiteLightMode(whiteLight, workMode) ?: return@launch
+            when (config.setConfig(result.configName, result.patched)) {
+                is ConfigResult.Success -> {
+                    _lightingCaps.value = result.caps
+                    _lightOn.value = workMode.equals("Open", ignoreCase = true)
+                    _statusToast.value = "Modo de iluminación: $workMode"
+                }
+                is ConfigResult.Failure -> _statusToast.value = "No se pudo cambiar la iluminación"
+            }
+        }
+    }
+
+    fun setMotionLightSensitivity(level: Int) {
+        updateMotionLightSetting(level = level.coerceIn(1, 6))
+    }
+
+    fun setMotionLightDuration(seconds: Int) {
+        updateMotionLightSetting(durationSeconds = seconds.coerceIn(10, 120))
+    }
+
+    private fun updateMotionLightSetting(level: Int? = null, durationSeconds: Int? = null) {
+        val manager = sessionManager ?: run {
+            _statusToast.value = "Conecta la cámara para cambiar la iluminación"
+            return
+        }
+        val transport = manager.controlTransport ?: return
+        val channel = manager.commandChannel ?: return
+        val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
+        viewModelScope.launch {
+            try {
+                val config = DvripConfigChannel(transport, channel, sid, getApplication())
+                val white = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+                val result = when {
+                    level != null -> CameraLighting.setMotionLightLevel(white, level)
+                    durationSeconds != null -> CameraLighting.setMotionLightDuration(white, durationSeconds)
+                    else -> null
+                }
+                if (result == null) {
+                    _statusToast.value = "La cámara no informó ajustes de sensibilidad/duración"
+                    return@launch
+                }
+                if (config.setConfig(result.configName, result.patched) !is ConfigResult.Success) {
+                    _statusToast.value = "No se pudo guardar el ajuste de iluminación"
+                    return@launch
+                }
+                val savedParam = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
+                val savedWhite = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+                val savedCaps = CameraLighting.probe(savedParam, null, savedWhite)
+                _lightingCaps.value = savedCaps
+                val verified = when {
+                    level != null -> savedCaps.motionLightLevel == level
+                    durationSeconds != null -> savedCaps.motionLightDurationSeconds == durationSeconds
+                    else -> false
+                }
+                _statusToast.value = if (verified) {
+                    when {
+                        level != null -> "Sensibilidad guardada: nivel $level"
+                        else -> "Duración de la luz guardada: ${durationSeconds}s"
+                    }
+                } else {
+                    "La cámara no conservó el ajuste solicitado"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _statusToast.value = "No se pudo actualizar el ajuste de iluminación"
             }
         }
     }
@@ -289,16 +621,16 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     fun reportLightingCaps() {
         val caps = _lightingCaps.value
         _statusToast.value = if (caps.hasAnyLightControl) {
-            "Supported: ${caps.summary}"
+            "Disponible: ${caps.summary}"
         } else {
-            "No light features detected yet — connect and try Light again"
+            "No se detectaron controles de iluminación. Conecta la cámara y reintenta."
         }
     }
 
     @UnstableApi
     fun takeSnapshot() {
         val view = playerViewRef?.get() ?: run {
-            _statusToast.value = "Video not ready for snapshot"
+            _statusToast.value = "El video todavía no está listo para capturar"
             return
         }
         val name = _camera.value?.displayName ?: "camera"
@@ -315,7 +647,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 // TextureView path: grab bitmap directly
                 val texture = findTextureView(view)
                 val bmp = texture?.bitmap
-                if (bmp == null) SnapshotResult.Failure("no frame")
+                if (bmp == null) SnapshotResult.Failure("sin imagen")
                 else {
                     rememberThumb(bmp)
                     saveBitmapSnapshot(bmp, name).also { bmp.recycle() }
@@ -323,8 +655,8 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             }
             capture.release()
             _statusToast.value = when (result) {
-                is SnapshotResult.Success -> "Snapshot saved"
-                is SnapshotResult.Failure -> "Snapshot failed: ${result.reason}"
+                is SnapshotResult.Success -> "Captura guardada"
+                is SnapshotResult.Failure -> "Falló la captura: ${result.reason}"
             }
         }
     }
@@ -337,16 +669,17 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     @UnstableApi
     private fun startRecording() {
         val view = playerViewRef?.get() ?: run {
-            _statusToast.value = "Video not ready to record"
+            _statusToast.value = "El video todavía no está listo para grabar"
             return
         }
         val app = getApplication<Application>()
         val file = File(app.cacheDir, "live_${System.currentTimeMillis()}.mp4")
         val recorder = LiveStreamRecorder(app)
         if (!recorder.start(view, file)) {
-            _statusToast.value = "Already recording"
+            _statusToast.value = "Ya se está grabando"
             return
         }
+        rtspPlayer.liveAudioCapture.startCapture()
         liveRecorder = recorder
         recordOutFile = file
         _recording.value = true
@@ -357,7 +690,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 kotlinx.coroutines.delay(250)
             }
         }
-        _statusToast.value = "Recording…"
+        _statusToast.value = "Grabando…"
     }
 
     @UnstableApi
@@ -369,17 +702,21 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         recordTicker?.cancel()
         recordTicker = null
         _recording.value = false
+        val recordedAudioPcm = rtspPlayer.liveAudioCapture.stopCapture()
         recorder?.stop()
+        if (file != null && file.exists() && file.length() >= 1000 && recordedAudioPcm.isNotEmpty()) {
+            com.voidnullvalue.icseelocal.video.LiveRecordingAudioMuxer.mux(file, recordedAudioPcm)
+        }
         if (file == null || !file.exists() || file.length() < 1000) {
             runCatching { file?.delete() }
-            _statusToast.value = "Recording failed (too short)"
+            _statusToast.value = "Grabación demasiado corta; no se pudo guardar"
             return
         }
         viewModelScope.launch {
             val name = "icsee_live_${System.currentTimeMillis()}.mp4"
             when (val saved = RecordedVideoStore.save(getApplication(), file, name)) {
-                is SavedVideo.Success -> _statusToast.value = "Saved ${saved.label}"
-                is SavedVideo.Failure -> _statusToast.value = "Save failed: ${saved.reason}"
+                is SavedVideo.Success -> _statusToast.value = "Guardado: ${saved.label}"
+                is SavedVideo.Failure -> _statusToast.value = "No se pudo guardar: ${saved.reason}"
             }
             runCatching { file.delete() }
         }
@@ -400,7 +737,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             result
         } catch (e: Exception) {
             capture.release()
-            SnapshotResult.Failure(e.message ?: "save failed")
+            SnapshotResult.Failure(e.message ?: "no se pudo guardar")
         }
     }
 
@@ -415,14 +752,14 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
         val resolver = getApplication<Application>().contentResolver
         val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: return SnapshotResult.Failure("MediaStore insert failed")
+            ?: return SnapshotResult.Failure("No se pudo crear el archivo en la galería")
         return try {
             resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                ?: return SnapshotResult.Failure("write failed")
+                ?: return SnapshotResult.Failure("No se pudo escribir el archivo")
             SnapshotResult.Success(uri.toString())
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
-            SnapshotResult.Failure(e.message ?: "save failed")
+            SnapshotResult.Failure(e.message ?: "no se pudo guardar")
         }
     }
 
@@ -527,6 +864,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                         channel = found.channel + 1,
                         mainStream = found.streamType == StreamType.MAIN,
                         preferFactoryRtspAccount = found.rtspFallbackEnabled,
+                        tryGenericPaths = found.genericRtspPaths,
                     )
                 } catch (e: Exception) {
                     // RTSP startup failure is not fatal; DVRIP session can still work
@@ -535,7 +873,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 acquireSession(found, credentials)
             } catch (e: Exception) {
                 // Catastrophic failure -- transition to failed state
-                _connectionState.value = ConnectionState.Failed("Failed to load camera: ${e.message}")
+                _connectionState.value = ConnectionState.Failed("No se pudo cargar la cámara: ${e.message}")
             }
         }
     }
@@ -554,7 +892,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         sessionStateJob = viewModelScope.launch {
             manager.state.collect { state ->
                 _connectionState.value = state
-                if (state is ConnectionState.Authenticated) {
+                if (state is ConnectionState.Authenticated && !liveSuspendedForDvr) {
                     wireControllers(found, state)
                 }
             }
@@ -578,6 +916,8 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         stopTalk()
         stopDance()
         if (_recording.value) stopRecording()
+        cruiseJob?.cancel()
+        cruiseJob = null
         _cruiseActive.value = false
         videoStatsJob?.cancel()
         videoController?.stop()
@@ -684,6 +1024,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             viewModelScope.launch { controller.start(viewModelScope) }
             videoStatsJob = viewModelScope.launch { controller.stats.collect { _videoStats.value = it } }
         }
+        android.util.Log.d("ICSEE_SEQ", "Before TalkController sequence=${seq.get()}")
         talkController = TalkController(found.host, found.dvripPort, state.sessionId, microphone, seq, channel)
         wiredSessionId = state.sessionId
         val transport = sessionManager?.controlTransport ?: return
@@ -695,15 +1036,97 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             val config = DvripConfigChannel(transport, channel, sid, getApplication())
             val param = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
             val paramEx = (config.getConfig("Camera.ParamEx") as? ConfigResult.Success)?.value
-            val caps = CameraLighting.probe(param, paramEx)
+            val whiteLight = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
+            when (val tour = config.getConfig("Uart.PTZTour")) {
+                is ConfigResult.Success -> android.util.Log.i("ICSEE_PTZ_TOUR", "Uart.PTZTour=${tour.value}")
+                is ConfigResult.Failure -> android.util.Log.i("ICSEE_PTZ_TOUR", "Uart.PTZTour no disponible ret=${tour.ret} raw=${tour.raw}")
+            }
+            val caps = CameraLighting.probe(param, paramEx, whiteLight)
             _lightingCaps.value = caps
             _lightOn.value = caps.whiteLightMode?.equals("Open", ignoreCase = true) == true
             caps.dayNightMode?.let { _dayNightMode.value = it }
         }
     }
 
+    /**
+     * Hide ONLY the firmware's visual human-detection frame when it explicitly
+     * exposes the ShowTrack flag. Do not disable motion alarms or PTZ tracking.
+     * This is intentionally user-initiated until the camera's config is confirmed.
+     */
+    fun hideDetectionFrame() {
+        val manager = sessionManager
+        val current = manager?.state?.value
+        val sid = when (current) {
+            is ConnectionState.Authenticated -> current.sessionId
+            is ConnectionState.Streaming -> current.sessionId
+            else -> null
+        }
+        val transport = manager?.controlTransport
+        val channel = manager?.commandChannel
+        if (sid == null || transport == null || channel == null) {
+            _statusToast.value = "Conecta la cámara para ocultar el recuadro de detección."
+            return
+        }
+        viewModelScope.launch {
+            _statusToast.value = "Buscando ajuste de recuadro en la cámara…"
+            val config = DvripConfigChannel(transport, channel, sid, getApplication())
+            // Some variants use Detect.HumanDetection, others a different catalog.
+            // Never WRITE unless the camera first returns an actual ShowTrack field.
+            for (name in listOf("Detect.HumanDetection", "Detect.IntelligentAlert")) {
+                val original = (config.getConfig(name) as? ConfigResult.Success)?.value ?: continue
+                val updated = hideShowTrackFlag(original) ?: continue
+                val save = config.setConfig(name, updated)
+                if (save !is ConfigResult.Success) {
+                    _statusToast.value = "La cámara no aceptó ocultar el recuadro."
+                    return@launch
+                }
+                val confirmed = (config.getConfig(name) as? ConfigResult.Success)?.value
+                _statusToast.value = if (confirmed != null && hideShowTrackFlag(confirmed) == null) {
+                    "Recuadro oculto; detección y alarmas conservadas."
+                } else {
+                    "Ajuste enviado. Comprueba en el video si desapareció el recuadro."
+                }
+                return@launch
+            }
+            _statusToast.value = "Este firmware no expone ShowTrack. Desactiva «Mostrar seguimiento» en la app del fabricante."
+        }
+    }
+
+    private fun hideShowTrackFlag(value: JsonElement): JsonElement? = when (value) {
+        is JsonObject -> {
+            val flag = value["ShowTrack"]
+            if (flag is JsonPrimitive && flag.content.equals("true", ignoreCase = true)) {
+                JsonObject(value.toMutableMap().apply { put("ShowTrack", JsonPrimitive(false)) })
+            } else if (flag != null) {
+                // Already hidden. No need to write anything.
+                null
+            } else {
+                val edited = value.mapValues { (_, child) -> hideShowTrackFlag(child) ?: child }
+                if (edited == value) null else JsonObject(edited)
+            }
+        }
+        is JsonArray -> {
+            val edited = value.map { child -> hideShowTrackFlag(child) ?: child }
+            if (edited == value) null else JsonArray(edited)
+        }
+        else -> null
+    }
+
     fun reconnect() {
         val found = _camera.value ?: return
+        if (_connectionState.value is ConnectionState.Authenticated ||
+            _connectionState.value is ConnectionState.Streaming
+        ) {
+            _statusToast.value = "La sesión de control ya está activa. Para refrescar la imagen usa Diagnóstico > Refrescar video."
+            return
+        }
+        if (_connectionState.value is ConnectionState.Connecting ||
+            _connectionState.value is ConnectionState.NegotiatingCrypto ||
+            _connectionState.value is ConnectionState.Authenticating
+        ) {
+            _statusToast.value = "La conexión ya está en curso. Espera sin volver a iniciar sesión."
+            return
+        }
         viewModelScope.launch {
             val credentials = store.credentialsFor(found.id) ?: CameraCredentials("", "")
             // Explicit user action -- reconnects even from a Failed state (unlike the
@@ -712,8 +1135,292 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    // Non-authenticating checks: DNS + TCP reachability only. A paused camera
+    // must never consume a login for diagnostics or RTSP refresh.
+    private val _networkDiagnostic = MutableStateFlow("Pulsa Analizar conexión para realizar pruebas sin iniciar sesión.")
+    val networkDiagnostic: StateFlow<String> = _networkDiagnostic.asStateFlow()
+    private var diagnosticJob: Job? = null
+
+    fun analyzeNetwork() {
+        val cam = _camera.value ?: run {
+            _networkDiagnostic.value = "Selecciona una cámara antes de analizar la conexión."
+            return
+        }
+        if (diagnosticJob?.isActive == true) return
+        _networkDiagnostic.value = "Comprobando DNS y puertos sin iniciar sesión…"
+        diagnosticJob = viewModelScope.launch {
+            val budget = registry.loginBudget(cam.host, cam.dvripPort)
+            val rows = withContext(Dispatchers.IO) {
+                val results = mutableListOf<String>()
+                val dns = try {
+                    java.net.InetAddress.getAllByName(cam.host).map { it.hostAddress }.distinct()
+                } catch (e: Exception) {
+                    results += "DNS: error al resolver el host (${e.javaClass.simpleName})"
+                    emptyList()
+                }
+                if (dns.isNotEmpty()) results += "Host resuelto: ${dns.joinToString()}"
+                fun testPort(port: Int, label: String) {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    val available = try {
+                        java.net.Socket().use { sock ->
+                            sock.connect(java.net.InetSocketAddress(cam.host, port), 1_500)
+                        }
+                        true
+                    } catch (_: Exception) { false }
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - start
+                    results += "$label ($port): ${if (available) "accesible" else "sin respuesta"} · ${elapsed} ms"
+                }
+                if (dns.isNotEmpty()) {
+                    testPort(cam.rtspPort, "RTSP (video)")
+                    testPort(cam.dvripPort, "DVRIP (control)")
+                } else {
+                    results += "Sin DNS: no se intentarán conexiones a los puertos."
+                }
+                results.joinToString("\n")
+            }
+            val wait = if (budget.waitMs > 0) " · espera ${((budget.waitMs + 59_999) / 60_000)} min" else ""
+            _networkDiagnostic.value = "$rows\nIntentos DVRIP de esta sesión: ${budget.used}/${budget.limit}$wait\nUna prueba TCP positiva no confirma que la cámara acepte credenciales."
+        }
+    }
+
+    @UnstableApi
+    fun refreshVideoOnly() {
+        if (_camera.value == null) return
+        if (liveSuspendedForDvr) {
+            _statusToast.value = "Termina primero la reproducción de grabaciones para refrescar video."
+            return
+        }
+        // RTSP reconnect does NOT create or reset a DVRIP control session.
+        reconnectRtsp()
+        _statusToast.value = "Refrescando únicamente la imagen en vivo (sin nuevo inicio DVRIP)."
+    }
+
+    fun clearTemporaryThumbCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            // Never delete exported video, user captures, evidence or preset images.
+            val now = System.currentTimeMillis()
+            val cache = getApplication<android.app.Application>().cacheDir
+            val files = cache.listFiles().orEmpty().filter {
+                it.isFile && it.name.startsWith("thumb_") &&
+                    it.extension.equals("mp4", true) && now - it.lastModified() > 5 * 60_000L
+            }
+            val removed = files.count { runCatching { it.delete() }.getOrDefault(false) }
+            withContext(Dispatchers.Main) {
+                _networkDiagnostic.value = "Limpieza segura: $removed miniaturas temporales antiguas eliminadas. No se borraron capturas, evidencias ni grabaciones."
+            }
+        }
+    }
+
+    // AutoSoporte: no LAN-wide scans, no router/repeater reconfiguration, and
+    // never multiple concurrent repair runs. Only one guarded control login MAY
+    // be requested per explicit run (the registry's persistent limiter is final).
+    private val _autoSupportRunning = MutableStateFlow(false)
+    val autoSupportRunning: StateFlow<Boolean> = _autoSupportRunning.asStateFlow()
+    private val _autoSupportReport = MutableStateFlow(
+        "Autosoporte comprobará el teléfono, el enlace local, los puertos y el video. " +
+            "Solo intentará recuperaciones seguras; no reiniciará el router ni el repetidor."
+    )
+    val autoSupportReport: StateFlow<String> = _autoSupportReport.asStateFlow()
+    private var autoSupportJob: Job? = null
+    private var lastAutoSupportLoginElapsed = -120_000L
+
+    @UnstableApi
+    fun runAutoSupport() {
+        val cam = _camera.value ?: run {
+            _autoSupportReport.value = "Selecciona y abre una cámara para utilizar Autosoporte."
+            return
+        }
+        if (_autoSupportRunning.value || diagnosticJob?.isActive == true) return
+        autoSupportJob = viewModelScope.launch {
+            _autoSupportRunning.value = true
+            val report = mutableListOf<String>()
+            fun show(step: String) {
+                report += step
+                _autoSupportReport.value = report.joinToString("\n\n")
+            }
+            try {
+                show("1/4 · Revisando la conexión del teléfono…")
+                val networkInfo = withContext(Dispatchers.IO) {
+                    val cm = getApplication<android.app.Application>()
+                        .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                    val net = cm.activeNetwork
+                    val caps = net?.let { cm.getNetworkCapabilities(it) }
+                    val route = net?.let { cm.getLinkProperties(it) }
+                    val link = when {
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "VPN"
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Datos móviles"
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "Ethernet"
+                        else -> "Sin red activa"
+                    }
+                    val gateway = route?.routes?.firstOrNull { it.isDefaultRoute }
+                        ?.gateway?.hostAddress
+                    Triple(link, caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true, gateway)
+                }
+                show("Teléfono: ${networkInfo.first}; Internet ${if (networkInfo.second) "validado por Android" else "no validado"}. " +
+                    "Puerta de enlace: ${networkInfo.third ?: "no disponible"}. " +
+                    "Una cámara local puede transmitir incluso si Internet está caído.")
+                show("2/4 · Buscando la cámara y comprobando RTSP/DVRIP sin iniciar sesión…")
+
+                data class PortResult(val open: Boolean, val latencyMs: Long)
+                fun portCheck(host: String, port: Int): PortResult {
+                    val started = SystemClock.elapsedRealtime()
+                    val ok = try {
+                        java.net.Socket().use { socket ->
+                            socket.connect(java.net.InetSocketAddress(host, port), 1_600)
+                        }
+                        true
+                    } catch (_: Exception) { false }
+                    return PortResult(ok, SystemClock.elapsedRealtime() - started)
+                }
+                val address = withContext(Dispatchers.IO) {
+                    runCatching { java.net.InetAddress.getAllByName(cam.host).firstOrNull()?.hostAddress }.getOrNull()
+                }
+                if (address == null) {
+                    show("La dirección de la cámara no se pudo resolver. Comprueba su IP o nombre " +
+                        "y que el teléfono esté en la red correcta. No se intentó iniciar sesión.")
+                    return@launch
+                }
+                var ports = withContext(Dispatchers.IO) {
+                    portCheck(address, cam.rtspPort) to portCheck(address, cam.dvripPort)
+                }
+                if (!ports.first.open || !ports.second.open) {
+                    // One bounded second probe handles brief repeater Wi-Fi dropouts.
+                    delay(1_500L)
+                    val second = withContext(Dispatchers.IO) {
+                        (if (ports.first.open) ports.first else portCheck(address, cam.rtspPort)) to
+                            (if (ports.second.open) ports.second else portCheck(address, cam.dvripPort))
+                    }
+                    ports = second
+                }
+                show("Cámara $address: video RTSP ${if (ports.first.open) "accesible" else "sin respuesta"} " +
+                    "(${ports.first.latencyMs} ms); control DVRIP ${if (ports.second.open) "accesible" else "sin respuesta"} " +
+                    "(${ports.second.latencyMs} ms).")
+                if (!ports.first.open && !ports.second.open) {
+                    show("La dirección guardada no responde. Realizando UNA búsqueda LAN por difusión " +
+                        "para detectar si la cámara cambió de IP, sin iniciar sesión…")
+                    val discovered = withTimeoutOrNull(4_500L) {
+                        CameraDiscoveryClient(multicastLock = AndroidMulticastLockController(getApplication<android.app.Application>()))
+                            .discoverOnce()
+                    }.orEmpty()
+                    fun normalizedMac(value: String?) = value.orEmpty().filter(Char::isLetterOrDigit).lowercase()
+                    val matched = discovered.firstOrNull { beacon ->
+                        (cam.mac?.isNotBlank() == true && normalizedMac(cam.mac) == normalizedMac(beacon.mac)) ||
+                            (cam.serialNumber?.isNotBlank() == true && cam.serialNumber == beacon.serialNumber)
+                    }
+                    if (matched != null && matched.hostIp != address) {
+                        val discoveredPort = matched.tcpPort.takeIf { it in 1..65535 } ?: cam.dvripPort
+                        val confirmed = withContext(Dispatchers.IO) { portCheck(matched.hostIp, discoveredPort).open }
+                        if (confirmed) {
+                            show("Cámara identificada por MAC/serie en ${matched.hostIp}:$discoveredPort. " +
+                                "Parece que su IP cambió. Por seguridad no cambiaré silenciosamente tu " +
+                                "configuración: entra en Administrar cámara y actualiza la dirección.")
+                        } else {
+                            show("La cámara anunció otra IP (${matched.hostIp}), pero su puerto " +
+                                "de control no respondió. Comprueba el repetidor antes de cambiar los ajustes.")
+                        }
+                    } else if (discovered.isNotEmpty()) {
+                        show("La red devolvió ${discovered.size} dispositivo(s), pero ninguno coincide " +
+                            "con la MAC/serie guardada de esta cámara; no modificaré sus ajustes por error.")
+                    } else {
+                        show("La búsqueda LAN no encontró la cámara. Si tu repetidor separa redes, " +
+                            "la difusión puede no atravesarlo; esta prueba no demuestra que esté apagada.")
+                    }
+                    show("3/4 · Sin respuesta de los puertos guardados. No se intentará iniciar sesión: " +
+                        "revisa alimentación, cable de cámara a repetidor y enlace Wi-Fi " +
+                        "repetidor-router. La app no puede reiniciar físicamente esos dispositivos.")
+                    return@launch
+                }
+
+                show("3/4 · Evaluando video y sesión, sin interrumpir una conexión sana…")
+                val state = _connectionState.value
+                val failure = (state as? ConnectionState.Failed)?.reason.orEmpty()
+                val video = rtspState.value
+                val live = video is RtspPlayerState.Live
+                val budget = registry.loginBudget(cam.host, cam.dvripPort)
+                val now = SystemClock.elapsedRealtime()
+                val decision = AutoSupportPolicy.choose(AutoSupportPolicy.Situation(
+                    rtspPortOpen = ports.first.open,
+                    dvripPortOpen = ports.second.open,
+                    controlAuthenticated = state is ConnectionState.Authenticated || state is ConnectionState.Streaming,
+                    controlConnecting = state is ConnectionState.Connecting ||
+                        state is ConnectionState.NegotiatingCrypto || state is ConnectionState.Authenticating,
+                    videoLive = live,
+                    dvrPlaybackActive = liveSuspendedForDvr,
+                    authFailureOrLock = listOf("ret:205", "credenciales", "contraseña", "pausa de seguridad", "rechazó")
+                        .any { failure.contains(it, ignoreCase = true) },
+                    automaticReconnectPending = failure.contains("reconectando", ignoreCase = true),
+                    recentAutoLogin = now - lastAutoSupportLoginElapsed < 120_000L,
+                    loginAttemptsUsed = budget.used,
+                    loginLimit = budget.limit,
+                    loginWaitMs = budget.waitMs,
+                ))
+                when (decision) {
+                    AutoSupportPolicy.Action.NONE -> {
+                        when {
+                            liveSuspendedForDvr -> show("Se está reproduciendo una grabación. " +
+                                "Autosoporte no interrumpe la reproducción; vuelve a En vivo para recuperar video.")
+                            live && state is ConnectionState.Authenticated -> show("Video y control correctos. Sin reparaciones innecesarias.")
+                            live && state is ConnectionState.Streaming -> show("Video y control correctos. Sin reparaciones innecesarias.")
+                            failure.contains("reconectando", true) -> show("La sesión ya se está recuperando automáticamente. " +
+                                "No se abrirá otro inicio de sesión.")
+                            budget.waitMs > 0 || failure.contains("pausa", true) -> show("Pausa de seguridad activa. " +
+                                "No se harán nuevos intentos; espera y vuelve a consultar.")
+                            failure.contains("credenciales", true) || failure.contains("ret:205", true) ->
+                                show("El acceso fue rechazado o bloqueado por el firmware. " +
+                                    "No se hará otro intento: verifica credenciales y espera el desbloqueo.")
+                            else -> show("No existe una reparación automática segura para el estado actual. " +
+                                "Revisa si el RTSP de la cámara está habilitado y consulta el estado del repetidor.")
+                        }
+                    }
+                    AutoSupportPolicy.Action.REFRESH_RTSP -> {
+                        show("Video accesible pero sin reproducción estable: refrescando solo RTSP, " +
+                            "sin consumir inicios de sesión DVRIP…")
+                        refreshVideoOnly()
+                        delay(3_000L)
+                        show(if (rtspState.value is RtspPlayerState.Live) "Video recuperado."
+                            else "Refresco solicitado. Espera el primer cuadro; si no aparece, comprueba " +
+                                "las credenciales RTSP y la estabilidad del repetidor.")
+                    }
+                    AutoSupportPolicy.Action.RECONNECT_CONTROL -> {
+                        val credentials = store.credentialsFor(cam.id)
+                        if (credentials == null) {
+                            show("No hay credenciales guardadas. Configúralas antes de recuperar DVRIP.")
+                        } else {
+                            lastAutoSupportLoginElapsed = now
+                            show("Puertos accesibles; solicitando UNA recuperación de control " +
+                                "(presupuesto ${budget.used}/${budget.limit}, sin reintentos adicionales de Autosoporte)…")
+                            registry.reconnect(cam.host, cam.dvripPort, credentials)
+                            val recovered = withTimeoutOrNull(8_000L) {
+                                connectionState.first { it is ConnectionState.Authenticated || it is ConnectionState.Streaming }
+                            } != null
+                            show(if (recovered) "Sesión de control recuperada usando el gestor compartido."
+                                else "Se solicitó recuperar el control, pero aún no confirmó. " +
+                                    "No repetiremos el acceso; verifica el estado de conexión.")
+                            if (ports.first.open && rtspState.value !is RtspPlayerState.Live && !liveSuspendedForDvr) {
+                                show("Refrescando imagen por separado, sin nuevo acceso DVRIP…")
+                                refreshVideoOnly()
+                            }
+                        }
+                    }
+                }
+                val finalBudget = registry.loginBudget(cam.host, cam.dvripPort)
+                show("4/4 · Análisis finalizado. Intentos de control: " +
+                    "${finalBudget.used}/${finalBudget.limit}. " +
+                    "El estado de Internet del teléfono no mide el enlace Wi-Fi interno del repetidor.")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                show("Autosoporte interrumpido (${e.javaClass.simpleName}). Sin más intentos de acceso.")
+            } finally {
+                _autoSupportRunning.value = false
+            }
+        }
+    }
+
     // --- PTZ ---
     fun onPtzDown(command: PtzCommand) {
+        if (_cruiseActive.value) stopProgrammableCruise()
         ptzController?.onPointerDown(command, _speedStep.value)
         if (konamiDetector.onInput(command)) {
             _danceModeTriggered.value = true
@@ -732,7 +1439,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         ptzController?.setPreset(preset)
         val cameraId = _camera.value?.id ?: return
         val view = playerViewRef?.get() ?: run {
-            _statusToast.value = "Preset $preset saved (no frame for thumb)"
+            _statusToast.value = "Posición $preset guardada sin miniatura"
             return
         }
         viewModelScope.launch {
@@ -741,9 +1448,9 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 presetThumbs.put(cameraId, preset, path)
                 _presetThumbPaths.value = _presetThumbPaths.value + (preset to path)
                 _presetThumbEpoch.value = System.currentTimeMillis()
-                _statusToast.value = "Favourite saved"
+                _statusToast.value = "Posición favorita guardada"
             } else {
-                _statusToast.value = "Favourite saved (couldn’t capture frame)"
+                _statusToast.value = "Posición favorita guardada sin miniatura"
             }
         }
     }
@@ -794,8 +1501,13 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun gotoPreset(preset: Int) = ptzController?.gotoPreset(preset)
+    fun gotoPreset(preset: Int) {
+        if (_cruiseActive.value) stopProgrammableCruise()
+        ptzController?.gotoPreset(preset)
+    }
     fun clearPreset(preset: Int) = ptzController?.clearPreset(preset)
+    // Raw firmware tour remains available internally, but the UI uses the
+    // programmable preset cycle above so the dwell time is known and adjustable.
     fun startTour() = ptzController?.startTour()
     fun stopTour() = ptzController?.stopTour()
 
@@ -850,7 +1562,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         if (controller == null) {
             // Talk needs the authenticated DVRIP session; RTSP video works without it,
             // so it's possible to see video but have no session for talk.
-            _talkError.value = "Not connected to camera control session yet (state: ${_connectionState.value.label})"
+            _talkError.value = "Sin conexión de control con la cámara (estado: ${_connectionState.value.label})"
             return
         }
         _talkError.value = null
@@ -863,7 +1575,12 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                         _talking.value = false
                         _talkError.value = e.message ?: e.toString()
                     },
-                    onFrameSent = { _talkFrames.value = it },
+                    onFrameSent = {
+                        _talkFrames.value = it
+                        if (it % 25 == 0) {
+                            android.util.Log.d("ICSEE_TALK", "Audio enviado a cámara: $it tramas")
+                        }
+                    },
                 )
                 _talking.value = true
             } catch (e: Exception) {
@@ -904,18 +1621,21 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             } catch (e: Exception) {
                 CameraCredentials("", "")
             }
-            try {
-                rtspPlayer.start(
-                    host = found.host,
-                    port = found.rtspPort,
-                    username = credentials.username,
-                    password = credentials.password,
-                    channel = found.channel + 1,
-                    mainStream = found.streamType == StreamType.MAIN,
-                    preferFactoryRtspAccount = found.rtspFallbackEnabled,
-                )
-            } catch (e: Exception) {
-                // RTSP restart failure is not fatal
+            if (!liveSuspendedForDvr) {
+                try {
+                    rtspPlayer.start(
+                        host = found.host,
+                        port = found.rtspPort,
+                        username = credentials.username,
+                        password = credentials.password,
+                        channel = found.channel + 1,
+                        mainStream = found.streamType == StreamType.MAIN,
+                        preferFactoryRtspAccount = found.rtspFallbackEnabled,
+                        tryGenericPaths = found.genericRtspPaths,
+                    )
+                } catch (_: Exception) {
+                    // RTSP restart failure is not fatal
+                }
             }
             acquireSession(found, credentials)
         }

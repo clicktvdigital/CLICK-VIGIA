@@ -23,31 +23,39 @@ data class CameraLightingCaps(
     val dayNightColor: Boolean = false,
     val whiteLightMode: String? = null,
     val dayNightMode: Int? = null,
+    val intelligentDoubleLight: Boolean = false,
+    val motionLightLevel: Int? = null,
+    val motionLightDurationSeconds: Int? = null,
 ) {
     val hasAnyLightControl: Boolean get() = whiteLight || dayNightSwitch || dayNightColor
 
     val summary: String
         get() = buildList {
-            if (whiteLight) add("white LED")
-            if (dayNightSwitch) add("day/night switch")
-            if (dayNightColor) add("day/night colour")
-            if (isEmpty()) add("none detected")
+            if (intelligentDoubleLight) add("Doble luz automática")
+            else if (whiteLight) add("control de LED blancos")
+            if (dayNightSwitch) add("cambio día y noche")
+            if (dayNightColor) add("modo de imagen")
+            if (isEmpty()) add("sin controles detectados")
         }.joinToString(", ")
 }
 
 object CameraLighting {
-    fun probe(param: JsonElement?, paramEx: JsonElement?): CameraLightingCaps {
+    fun probe(param: JsonElement?, paramEx: JsonElement?, whiteLight: JsonElement? = null): CameraLightingCaps {
         val chEx = channelObj(paramEx)
         val chParam = channelObj(param)
-        val white = findWhiteLight(chEx)
+        val white = (whiteLight as? JsonObject) ?: findWhiteLight(chEx)
         val dns = findDayNightSwitch(chEx)
         val dnc = chParam?.get("DayNightColor")
+        val moveTrig = white?.get("MoveTrigLight") as? JsonObject
         return CameraLightingCaps(
             whiteLight = white != null,
             dayNightSwitch = dns != null,
             dayNightColor = dnc != null,
             whiteLightMode = white?.let { readWorkMode(it) },
             dayNightMode = dns?.let { readSwitchMode(it) } ?: dnc?.let { parseIntish(it) },
+            intelligentDoubleLight = isIntelligentDoubleLight(param, white),
+            motionLightLevel = moveTrig?.get("Level")?.let { parseIntish(it) },
+            motionLightDurationSeconds = moveTrig?.get("Duration")?.let { parseIntish(it) },
         )
     }
 
@@ -58,26 +66,129 @@ object CameraLighting {
     fun toggle(
         param: JsonElement?,
         paramEx: JsonElement?,
+        whiteLight: JsonElement? = null,
     ): ToggleResult? {
-        val caps = probe(param, paramEx)
+        val caps = probe(param, paramEx, whiteLight)
+        if (whiteLight is JsonObject) {
+            val next = nextWhiteMode(caps.whiteLightMode)
+            val patched = patchDirectWhiteLight(whiteLight, next)
+            return ToggleResult("Camera.WhiteLight", patched, "Luz: $next", caps.copy(whiteLightMode = next))
+        }
         if (caps.whiteLight && paramEx != null) {
             val next = nextWhiteMode(caps.whiteLightMode)
             val patched = patchWhiteLight(paramEx, next) ?: return null
-            return ToggleResult("Camera.ParamEx", patched, "Light: $next", caps.copy(whiteLightMode = next))
+            return ToggleResult("Camera.ParamEx", patched, "Luz: $next", caps.copy(whiteLightMode = next))
         }
         if (caps.dayNightSwitch && paramEx != null) {
             val next = nextDayNight(caps.dayNightMode ?: 0)
             val patched = patchDayNightSwitch(paramEx, next) ?: return null
-            val label = when (next) { 1 -> "Day mode"; 2 -> "Night mode"; else -> "Auto day/night" }
+            val label = when (next) { 1 -> "Modo día"; 2 -> "Modo noche"; else -> "Día/noche automático" }
             return ToggleResult("Camera.ParamEx", patched, label, caps.copy(dayNightMode = next))
         }
         if (caps.dayNightColor && param != null) {
             val next = nextDayNightColor(caps.dayNightMode ?: 0)
             val patched = patchDayNightColor(param, next) ?: return null
-            val label = when (next) { 1 -> "Day (colour)"; 2 -> "Night (IR)"; else -> "Auto colour/IR" }
+            val label = when (next) { 1 -> "Día (color)"; 2 -> "Noche (IR)"; else -> "Color/IR automático" }
             return ToggleResult("Camera.Param", patched, label, caps.copy(dayNightMode = next))
         }
         return null
+    }
+
+    /** Verified on XM530_R80X20-PQ via VMS IntellMotionDetect and a physical walk test.
+     * Keep exposure, gain, duration, sensitivity and schedule from the camera.
+     */
+    data class DoubleLightSettings(val param: JsonElement, val whiteLight: JsonObject)
+
+    enum class Mode(val label: String, val dayNight: Int, val workMode: String) {
+        WHITE("Color", 1, "Open"),
+        INFRARED("Infrarrojo", 0, "Close"),
+        INTELLIGENT("Automático", 3, "Intelligent"),
+    }
+
+    /** WHITE is a requested profile, not a verified physical LED state. */
+    fun prepareMode(param: JsonElement?, whiteLight: JsonElement?, mode: Mode): DoubleLightSettings? {
+        val base = prepareIntelligentDoubleLight(param, whiteLight) ?: return null
+        val patched = mapChannel(base.param) { ch ->
+            buildJsonObject {
+                ch.forEach { (k, v) -> put(k, v) }
+                put("DayNightColor", JsonPrimitive("0x" + mode.dayNight.toString(16).padStart(8, '0')))
+            }
+        } ?: return null
+        return DoubleLightSettings(patched, patchDirectWhiteLight(base.whiteLight, mode.workMode))
+    }
+
+    fun matchesMode(param: JsonElement?, whiteLight: JsonElement?, mode: Mode): Boolean {
+        val ch = channelObj(param) ?: return false
+        val white = whiteLight as? JsonObject ?: return false
+        return ch["DayNightColor"]?.let { parseIntish(it) } == mode.dayNight &&
+            ch["IRCUTMode"]?.let { parseIntish(it) } == 0 &&
+            readWorkMode(white)?.equals(mode.workMode, ignoreCase = true) == true
+    }
+
+    fun prepareIntelligentDoubleLight(
+        param: JsonElement?,
+        whiteLight: JsonElement?,
+    ): DoubleLightSettings? {
+        val white = whiteLight as? JsonObject ?: return null
+        if (white["WorkMode"] !is JsonPrimitive || param == null) return null
+        val patched = mapChannel(param) { ch ->
+            if (ch["DayNightColor"] !is JsonPrimitive || ch["IRCUTMode"] !is JsonPrimitive) {
+                return@mapChannel null
+            }
+            buildJsonObject {
+                ch.forEach { (k, v) -> put(k, v) }
+                put("DayNightColor", JsonPrimitive("0x00000003"))
+                put("IRCUTMode", JsonPrimitive(0))
+            }
+        } ?: return null
+        return DoubleLightSettings(patched, patchDirectWhiteLight(white, "Intelligent"))
+    }
+
+    fun isIntelligentDoubleLight(param: JsonElement?, whiteLight: JsonElement?): Boolean {
+        val ch = channelObj(param) ?: return false
+        val white = whiteLight as? JsonObject ?: return false
+        return ch["DayNightColor"]?.let { parseIntish(it) } == 3 &&
+            ch["IRCUTMode"]?.let { parseIntish(it) } == 0 &&
+            readWorkMode(white)?.equals("Intelligent", ignoreCase = true) == true
+    }
+
+    fun setDirectWhiteLightMode(
+        whiteLight: JsonElement?,
+        workMode: String,
+    ): ToggleResult? {
+        val white = whiteLight as? JsonObject ?: return null
+        val patched = patchDirectWhiteLight(white, workMode)
+        val caps = probe(null, null, white).copy(whiteLightMode = workMode)
+        return ToggleResult(
+            "Camera.WhiteLight",
+            patched,
+            "White light: $workMode",
+            caps,
+        )
+    }
+
+    fun setMotionLightLevel(whiteLight: JsonElement?, level: Int): ToggleResult? {
+        val white = whiteLight as? JsonObject ?: return null
+        val patched = patchMoveTrigLight(white, level = level) ?: return null
+        val caps = probe(null, null, patched)
+        return ToggleResult(
+            "Camera.WhiteLight",
+            patched,
+            "Sensibilidad de iluminación: $level",
+            caps,
+        )
+    }
+
+    fun setMotionLightDuration(whiteLight: JsonElement?, seconds: Int): ToggleResult? {
+        val white = whiteLight as? JsonObject ?: return null
+        val patched = patchMoveTrigLight(white, durationSeconds = seconds) ?: return null
+        val caps = probe(null, null, patched)
+        return ToggleResult(
+            "Camera.WhiteLight",
+            patched,
+            "Duración de iluminación: ${seconds}s",
+            caps,
+        )
     }
 
     data class ToggleResult(
@@ -127,8 +238,32 @@ object CameraLighting {
 
     private fun parseIntish(el: JsonElement): Int? {
         val p = el as? JsonPrimitive ?: return null
-        p.contentOrNull?.removePrefix("0x")?.toIntOrNull(16)?.let { return it }
-        return p.contentOrNull?.toIntOrNull() ?: p.contentOrNull?.toDoubleOrNull()?.toInt()
+        val text = p.contentOrNull?.trim() ?: return null
+        return if (text.startsWith("0x", ignoreCase = true)) text.substring(2).toIntOrNull(16)
+        else text.toIntOrNull() ?: text.toDoubleOrNull()?.toInt()
+    }
+
+    private fun patchDirectWhiteLight(white: JsonObject, workMode: String): JsonObject =
+        buildJsonObject {
+            white.forEach { (k, v) -> if (k != "WorkMode") put(k, v) }
+            put("WorkMode", JsonPrimitive(workMode))
+        }
+
+    private fun patchMoveTrigLight(
+        white: JsonObject,
+        level: Int? = null,
+        durationSeconds: Int? = null,
+    ): JsonObject? {
+        val current = white["MoveTrigLight"] as? JsonObject ?: return null
+        val updated = buildJsonObject {
+            current.forEach { (k, v) -> put(k, v) }
+            level?.let { put("Level", JsonPrimitive(it)) }
+            durationSeconds?.let { put("Duration", JsonPrimitive(it)) }
+        }
+        return buildJsonObject {
+            white.forEach { (k, v) -> if (k != "MoveTrigLight") put(k, v) }
+            put("MoveTrigLight", updated)
+        }
     }
 
     private fun patchWhiteLight(root: JsonElement, workMode: String): JsonElement? =

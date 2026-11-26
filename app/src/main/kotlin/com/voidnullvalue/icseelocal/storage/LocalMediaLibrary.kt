@@ -2,11 +2,15 @@ package com.voidnullvalue.icseelocal.storage
 
 import android.content.ContentUris
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
+import java.io.FileOutputStream
 
 data class LocalMediaItem(
     val uri: String,
@@ -39,6 +43,89 @@ object LocalMediaLibrary {
         return listImages(context)
             .filter { it.displayName.startsWith(prefix) }
             .maxByOrNull { it.dateTakenMs }
+    }
+
+    /**
+     * Small cached preview for Guardados. Originals remain untouched at their full
+     * resolution; only this cache is reduced to keep scrolling and heap use light.
+     */
+    fun thumbnailFor(context: Context, item: LocalMediaItem, targetPx: Int = 320): File? {
+        val dir = File(context.cacheDir, "saved_media_thumbs").also { it.mkdirs() }
+        val key = item.uri.hashCode().toUInt().toString(16)
+        val out = File(dir, "${if (item.isVideo) "v" else "i"}_$key.jpg")
+        if (out.exists() && out.length() > 0L) return out
+
+        val bitmap = if (item.isVideo) {
+            videoFrame(context, item.uri, targetPx)
+        } else {
+            imagePreview(context, item.uri, targetPx)
+        } ?: return null
+
+        return try {
+            FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+            bitmap.recycle()
+            out.takeIf { it.length() > 0L }
+        } catch (_: Throwable) {
+            runCatching { bitmap.recycle() }
+            runCatching { out.delete() }
+            null
+        }
+    }
+
+    private fun videoFrame(context: Context, uriText: String, targetPx: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            val uri = Uri.parse(uriText)
+            if (uriText.startsWith("content:")) retriever.setDataSource(context, uri)
+            else retriever.setDataSource(uri.path ?: uriText.removePrefix("file://"))
+            val raw = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+            scaleDown(raw, targetPx)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun imagePreview(context: Context, uriText: String, targetPx: Int): Bitmap? {
+        return try {
+            val uri = Uri.parse(uriText)
+            if (uriText.startsWith("content:")) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
+                }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            } else {
+                val path = uri.path ?: uriText.removePrefix("file://")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+                    inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
+                })
+            }?.let { scaleDown(it, targetPx) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun sampleFor(width: Int, height: Int, targetPx: Int): Int {
+        if (width <= 0 || height <= 0) return 1
+        var sample = 1
+        while (maxOf(width, height) / (sample * 2) >= targetPx) sample *= 2
+        return sample.coerceAtLeast(1)
+    }
+
+    private fun scaleDown(bitmap: Bitmap, targetPx: Int): Bitmap {
+        val maxSide = maxOf(bitmap.width, bitmap.height)
+        if (maxSide <= targetPx || maxSide <= 0) return bitmap
+        val scale = targetPx.toFloat() / maxSide.toFloat()
+        val w = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val h = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bitmap, w, h, true)
+        if (scaled !== bitmap) bitmap.recycle()
+        return scaled
     }
 
     private fun listImages(context: Context): List<LocalMediaItem> {

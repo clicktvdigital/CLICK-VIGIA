@@ -195,15 +195,15 @@ private fun AvTalkBroadcastDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Send to camera screen", style = MaterialTheme.typography.titleLarge)
+                        Text("Enviar video a la pantalla de la cámara", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Broadcast this phone's camera and microphone to ${camera.displayName}.",
+                            "Envía la cámara y el micrófono del teléfono a ${camera.displayName}. Requiere una cámara con pantalla compatible con AVTalk; no transmite a televisores por DLNA o Chromecast.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = ::dismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar")
                     }
                 }
 
@@ -247,7 +247,7 @@ private fun AvTalkBroadcastDialog(
                                 CircularProgressIndicator(modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    if (state.previewStarting) "Starting phone camera…" else "Waiting for phone camera…",
+                                    if (state.previewStarting) "Iniciando la cámara del teléfono…" else "Esperando la cámara del teléfono…",
                                     color = Color.White,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
@@ -263,9 +263,9 @@ private fun AvTalkBroadcastDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Camera permission is required to send live video.")
+                        Text("Se necesita permiso de cámara para enviar video en vivo.")
                         Button(onClick = { requestNeededPermissions(includeMic = true) }) {
-                            Text("Allow camera")
+                            Text("Permitir cámara")
                         }
                     }
                 }
@@ -281,7 +281,7 @@ private fun AvTalkBroadcastDialog(
                     ) {
                         Icon(Icons.Default.Cameraswitch, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (state.lens == AvTalkLens.FRONT) "Front" else "Back")
+                        Text(if (state.lens == AvTalkLens.FRONT) "Frontal" else "Trasera")
                     }
                     Row(
                         modifier = Modifier.weight(1f),
@@ -293,7 +293,7 @@ private fun AvTalkBroadcastDialog(
                             contentDescription = null,
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Mic")
+                        Text("Micrófono")
                         Spacer(Modifier.width(6.dp))
                         Switch(
                             checked = state.micEnabled,
@@ -310,11 +310,11 @@ private fun AvTalkBroadcastDialog(
                 }
 
                 val statusText = when {
-                    state.starting -> "Connecting AVTalk…"
-                    state.stopping -> "Stopping AVTalk…"
-                    state.broadcasting -> "Broadcasting to camera screen"
-                    state.previewReady -> "Ready to broadcast"
-                    else -> "Preparing phone camera"
+                    state.starting -> "Conectando AVTalk…"
+                    state.stopping -> "Deteniendo AVTalk…"
+                    state.broadcasting -> "Transmitiendo a la pantalla de la cámara"
+                    state.previewReady -> "Listo para transmitir"
+                    else -> "Preparando la cámara del teléfono"
                 }
                 Text(
                     statusText,
@@ -323,7 +323,7 @@ private fun AvTalkBroadcastDialog(
                 )
                 if (state.broadcasting) {
                     Text(
-                        "Video ${state.videoFramesSent} frames  •  Audio ${state.audioFramesSent} chunks",
+                        "Video: ${state.videoFramesSent} cuadros • Audio: ${state.audioFramesSent} bloques",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -349,7 +349,7 @@ private fun AvTalkBroadcastDialog(
                             Icon(Icons.Default.Stop, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (state.stopping) "Stopping…" else "Stop broadcast")
+                        Text(if (state.stopping) "Deteniendo…" else "Detener transmisión")
                     }
                 } else {
                     Button(
@@ -373,7 +373,7 @@ private fun AvTalkBroadcastDialog(
                             Icon(Icons.Default.ScreenShare, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (state.starting) "Connecting…" else "Start broadcast")
+                        Text(if (state.starting) "Conectando…" else "Iniciar transmisión")
                     }
                 }
             }

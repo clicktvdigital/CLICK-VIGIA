@@ -52,7 +52,7 @@ object RobustClipPlayer {
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         pendingStart.set(false)
-                        onError(error.message ?: "Player error ${error.errorCode}")
+                        onError(error.message ?: "Error del reproductor (${error.errorCode})")
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {

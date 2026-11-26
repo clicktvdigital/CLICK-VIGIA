@@ -28,6 +28,7 @@ fun RevealablePasswordField(
     label: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
+    readOnly: Boolean = false,
 ) {
     var revealed by remember { mutableStateOf(false) }
     OutlinedTextField(
@@ -36,12 +37,13 @@ fun RevealablePasswordField(
         label = { Text(label) },
         singleLine = true,
         isError = isError,
+        readOnly = readOnly,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             IconButton(onClick = { revealed = !revealed }) {
                 Icon(
                     imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (revealed) "Hide password" else "Show password",
+                    contentDescription = if (revealed) "Ocultar contraseña" else "Mostrar contraseña",
                 )
             }
         },

@@ -166,7 +166,7 @@ fun CameraStreamPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (fullscreen && onExitFullscreen != null) {
-                                OverlayIconButton(Icons.Default.Close, "Exit fullscreen", onExitFullscreen)
+                                OverlayIconButton(Icons.Default.Close, "Salir de pantalla completa", onExitFullscreen)
                             }
                             Column(Modifier.weight(1f)) {
                                 if (title != null) {
@@ -191,7 +191,7 @@ fun CameraStreamPlayer(
                                 }
                             }
                             if (onEnterPip != null) {
-                                OverlayIconButton(Icons.Default.PictureInPictureAlt, "Picture in picture", onEnterPip)
+                                OverlayIconButton(Icons.Default.PictureInPictureAlt, "Ventana flotante", onEnterPip)
                             }
                         }
                     }
@@ -213,33 +213,33 @@ fun CameraStreamPlayer(
                         if (onToggleQuality != null) {
                             OverlayIconButton(
                                 if (mainStream) Icons.Default.Hd else Icons.Default.Sd,
-                                if (mainStream) "Switch to SD" else "Switch to HD",
+                                if (mainStream) "Cambiar a calidad SD" else "Cambiar a calidad HD",
                                 onToggleQuality,
                             )
                         }
                         if (onToggleMute != null) {
                             OverlayIconButton(
                                 if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                if (muted) "Unmute" else "Mute",
+                                if (muted) "Activar sonido" else "Silenciar",
                                 onToggleMute,
                             )
                         }
                         if (onSnapshot != null) {
-                            OverlayIconButton(Icons.Default.CameraAlt, "Snapshot", onSnapshot)
+                            OverlayIconButton(Icons.Default.CameraAlt, "Captura", onSnapshot)
                         }
                         if (onToggleRecording != null) {
                             OverlayIconButton(
                                 if (recording) Icons.Default.Stop else Icons.Default.Videocam,
-                                if (recording) "Stop recording" else "Record",
+                                if (recording) "Detener grabación" else "Record",
                                 onToggleRecording,
                                 tint = if (recording) statusColors.recording else Color.White,
                             )
                         }
                         if (onReconnect != null && !playbackState.isOnAir) {
-                            OverlayIconButton(Icons.Default.Refresh, "Reconnect stream", onReconnect)
+                            OverlayIconButton(Icons.Default.Refresh, "Reconectar video", onReconnect)
                         }
                         if (!fullscreen && onFullscreen != null) {
-                            OverlayIconButton(Icons.Default.Fullscreen, "Fullscreen", onFullscreen)
+                            OverlayIconButton(Icons.Default.Fullscreen, "Pantalla completa", onFullscreen)
                         }
                     }
                 }
@@ -303,13 +303,13 @@ private fun StatusScrim(state: RtspPlayerState) {
     when (state) {
         is RtspPlayerState.Live -> Unit
         is RtspPlayerState.Idle -> {
-            Text("Idle", color = Color.White.copy(0.6f))
+            Text("En espera", color = Color.White.copy(0.6f))
         }
         is RtspPlayerState.Connecting -> {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = statusColors.buffering, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.size(8.dp))
-                Text("Connecting…", color = Color.White.copy(0.8f), fontSize = 13.sp)
+                Text("Conectando…", color = Color.White.copy(0.8f), fontSize = 13.sp)
             }
         }
         is RtspPlayerState.Buffering -> {
@@ -319,17 +319,17 @@ private fun StatusScrim(state: RtspPlayerState) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = statusColors.reconnecting, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.size(8.dp))
-                Text("Reconnecting…", color = statusColors.reconnecting, fontSize = 13.sp)
+                Text("Reconectando…", color = statusColors.reconnecting, fontSize = 13.sp)
             }
         }
         is RtspPlayerState.AuthenticationFailed -> {
-            Text("Auth failed: ${state.message}", color = statusColors.authFailed, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            Text("Falló el acceso: ${state.message}", color = statusColors.authFailed, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
         }
         is RtspPlayerState.Offline -> {
-            Text("Offline: ${state.message}", color = statusColors.offline, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            Text("Sin conexión: ${state.message}", color = statusColors.offline, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
         }
         is RtspPlayerState.Error -> {
-            Text("Video error: ${state.message}", color = statusColors.authFailed, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            Text("Error de video: ${state.message}", color = statusColors.authFailed, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
         }
     }
 }
@@ -338,14 +338,14 @@ private fun StatusScrim(state: RtspPlayerState) {
 fun PlaybackStatusChip(state: RtspPlayerState) {
     val statusColors = MaterialTheme.statusColors
     val (dot, label) = when (state) {
-        is RtspPlayerState.Live -> statusColors.live to "LIVE"
-        is RtspPlayerState.Buffering -> statusColors.buffering to "BUFFERING"
-        is RtspPlayerState.Connecting -> statusColors.buffering to "CONNECTING"
-        is RtspPlayerState.Reconnecting -> statusColors.reconnecting to "RECONNECTING"
-        is RtspPlayerState.AuthenticationFailed -> statusColors.authFailed to "AUTH FAILED"
-        is RtspPlayerState.Offline -> statusColors.offline to "OFFLINE"
+        is RtspPlayerState.Live -> statusColors.live to "EN VIVO"
+        is RtspPlayerState.Buffering -> statusColors.buffering to "CARGANDO"
+        is RtspPlayerState.Connecting -> statusColors.buffering to "CONECTANDO"
+        is RtspPlayerState.Reconnecting -> statusColors.reconnecting to "RECONECTANDO"
+        is RtspPlayerState.AuthenticationFailed -> statusColors.authFailed to "ACCESO FALLIDO"
+        is RtspPlayerState.Offline -> statusColors.offline to "SIN CONEXIÓN"
         is RtspPlayerState.Error -> statusColors.authFailed to "ERROR"
-        is RtspPlayerState.Idle -> statusColors.offline to "IDLE"
+        is RtspPlayerState.Idle -> statusColors.offline to "EN ESPERA"
     }
     Row(
         Modifier
