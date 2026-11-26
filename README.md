@@ -216,7 +216,7 @@ Seguridad: descubrimiento por NSD (`_clickvigia._tcp.`) solo en la red local, c�
 | TV | Foco neón continuo en todas las pantallas, modo del mando visible, atajos de colores, panel panorámico, sin PiP. |
 | Celular | Barra inferior equilibrada: «Hablar» + «Enviar a pantalla»; tres puntos de nuevo visibles. |
 | Calidad | Cambio Full HD ⇄ Ligero en menos de 3 s, botón directo «Volver a FHD» y vuelta automática a Full HD. |
-| Grabaciones / Calendario | Calendario con scroll completo y reproducción en la misma ventana; cámara lenta **0,5x**; las grabaciones abren en Ligero (imagen inmediata) y pasan solas a Full HD en el mismo segundo; reproducción DVR fluida (el decodificador entrega cada fotograma como máximo 120 ms antes de su hora). |
+| Grabaciones / Calendario | Calendario con scroll completo y reproducción en la misma ventana; cámara lenta **0,5x**; las grabaciones abren en Ligero (imagen inmediata) y pasan solas a Full HD en el mismo segundo; reproducción DVR fluida con búfer anti-jitter de 1 s (absorbe ráfagas Wi-Fi con pausas de hasta ~1 s); «↻ Recargar» en Calendario; si Full HD no entrega vídeo vuelve solo a Ligero. |
 | Estabilidad | Si la cámara corta la conexión NETIP durante una orden, la app ya no se cierra. |
 | V380 (8800) | Detección tolerante a latencia (2 intentos de 1,5 s) y mensaje claro: el vídeo V380 aún no es compatible. |
 

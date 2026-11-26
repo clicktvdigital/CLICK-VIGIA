@@ -218,6 +218,9 @@ Pendiente:
 - Calidad: Ligero vuelve solo a Full HD (en vivo tras 3 min; grabaciones tras ~4-5 s de vídeo).
   Abrir una grabación directo en Full HD no entrega vídeo en esta cámara: por eso abre en Ligero.
 - DVR fluido: `HardwareVideoDecoder` limita a 120 ms el adelanto de cada fotograma.
+- Búfer anti-jitter DVR de 1 s (`JITTER_BUFFER_NS`): ráfagas Wi-Fi con pausas de hasta ~1 s no
+  congelan la imagen; si la pausa es mayor, el reloj se reinicia con 0,7 s de margen. Calendario y
+  Grabaciones tienen «↻ Recargar»; un fallo de Full HD vuelve solo a Ligero (una vez por clip).
 - Calendario: una sola lista con scroll; el reproductor DVR va en la misma ventana (dentro de un
   Dialog el SurfaceView quedaba negro); velocidades 0,5x/1x/2x/4x y Full HD/Ligero.
 - Web: `docs/index.html` con Open Graph, banner y botones para compartir; imágenes en `docs/branding/`.

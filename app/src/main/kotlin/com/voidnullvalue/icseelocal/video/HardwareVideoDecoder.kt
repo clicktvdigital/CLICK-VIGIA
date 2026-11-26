@@ -109,7 +109,9 @@ class HardwareVideoDecoder(
                     val now = System.nanoTime()
                     var anchor = renderAnchorNs
                     if (anchor == null) {
-                        anchor = now + INITIAL_RENDER_DELAY_NS
+                        // Jitter cushion: show the first frame ~1 s after it arrives, so Wi-Fi
+                        // bursts with pauses of up to ~1 s never leave the screen without a frame.
+                        anchor = now + JITTER_BUFFER_NS
                         renderAnchorNs = anchor
                         renderAnchorPtsUs = info.presentationTimeUs
                     }
@@ -117,7 +119,9 @@ class HardwareVideoDecoder(
                         (info.presentationTimeUs - renderAnchorPtsUs).coerceAtLeast(0L) * 1_000L
                     var targetNs = anchor + (mediaDeltaNs / playbackSpeed).toLong()
                     if (targetNs < now - MAX_LATE_NS) {
-                        anchor = now + REANCHOR_DELAY_NS
+                        // Longer stall than the cushion: restart the clock with the cushion
+                        // rebuilt, instead of reanchoring with no margin and stuttering again.
+                        anchor = now + REANCHOR_CUSHION_NS
                         renderAnchorNs = anchor
                         renderAnchorPtsUs = info.presentationTimeUs
                         targetNs = anchor
@@ -158,9 +162,10 @@ class HardwareVideoDecoder(
         private const val INPUT_TIMEOUT_US = 10_000L
         private const val OUTPUT_TIMEOUT_US = 2_000L
         private const val INPUT_WAIT_NS = 1_500_000_000L
-        private const val INITIAL_RENDER_DELAY_NS = 30_000_000L
-        private const val REANCHOR_DELAY_NS = 5_000_000L
-        private const val MAX_LATE_NS = 500_000_000L
+        /** Absorbs DVR bursts with Wi-Fi pauses up to ~1 s (measured jitter 400-900 ms). */
+        private const val JITTER_BUFFER_NS = 1_000_000_000L
+        private const val REANCHOR_CUSHION_NS = 700_000_000L
+        private const val MAX_LATE_NS = 600_000_000L
         /** Frames are handed to the Surface at most this far ahead of their display time. */
         private const val MAX_LEAD_NS = 120_000_000L
         private const val MAX_PACE_SLEEP_MS = 1_000L
