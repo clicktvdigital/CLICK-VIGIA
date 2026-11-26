@@ -53,6 +53,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -402,6 +403,18 @@ fun LiveControlScreen(
         scale = next
         offset = clampPan(offset, next)
     }
+    // TV: zoom requested from the phone remote ("Enviar a pantalla").
+    LaunchedEffect(tvDevice) {
+        if (tvDevice) {
+            com.voidnullvalue.icseelocal.screenlink.ScreenLinkBus.zoom.collect { z ->
+                when (z) {
+                    "in" -> bumpZoom(1.25f)
+                    "out" -> bumpZoom(0.8f)
+                    else -> resetZoom()
+                }
+            }
+        }
+    }
 
     var localMedia by remember { mutableStateOf<List<com.voidnullvalue.icseelocal.storage.LocalMediaItem>>(emptyList()) }
     var localMediaPlayUri by remember { mutableStateOf<String?>(null) }
@@ -551,6 +564,22 @@ fun LiveControlScreen(
                     )
                 }
                 Box {
+                    // Phone: send this camera to a TV running Click Vigía and use the phone as remote.
+                    if (!tvDevice) {
+                        var sendOpen by remember { mutableStateOf(false) }
+                        IconButton(onClick = { sendOpen = true }, enabled = camera != null) {
+                            Icon(Icons.Default.Cast, "Enviar a pantalla", tint = Color.White)
+                        }
+                        val cam = camera
+                        if (sendOpen && cam != null) {
+                            SendToScreenDialog(
+                                cameraHost = cam.host,
+                                cameraChannel = cam.channel,
+                                cameraName = cam.displayName,
+                                onDismiss = { sendOpen = false },
+                            )
+                        }
+                    }
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Default.MoreVert, "Más opciones", tint = Color.White)
                     }

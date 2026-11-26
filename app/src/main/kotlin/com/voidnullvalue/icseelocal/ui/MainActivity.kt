@@ -113,6 +113,35 @@ class MainActivity : ComponentActivity() {
                         liveControlViewModel.leaveFocus()
                     }
                 }
+                // TV: receive "Enviar a pantalla" from a phone while the app is in the foreground.
+                val linkContext = androidx.compose.ui.platform.LocalContext.current
+                val isTv = androidx.compose.runtime.remember {
+                    com.voidnullvalue.icseelocal.ui.components.isTelevision(linkContext)
+                }
+                if (isTv) {
+                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    val cameraStore = androidx.compose.runtime.remember {
+                        com.voidnullvalue.icseelocal.storage.CameraStore(linkContext.applicationContext)
+                    }
+                    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                        val receiver = com.voidnullvalue.icseelocal.screenlink.ScreenLinkReceiver(linkContext) { msg ->
+                            com.voidnullvalue.icseelocal.screenlink.handleScreenLink(msg, nav, liveControlViewModel, cameraStore)
+                        }
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            when (event) {
+                                androidx.lifecycle.Lifecycle.Event.ON_START -> receiver.start()
+                                androidx.lifecycle.Lifecycle.Event.ON_STOP -> receiver.stop()
+                                else -> Unit
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose {
+                            lifecycleOwner.lifecycle.removeObserver(observer)
+                            receiver.stop()
+                        }
+                    }
+                }
+
                 LaunchedEffect(deviceManagementFamilyCameraId) {
                     if (deviceManagementFamilyCameraId != null) {
                         deviceManagementViewModel.enterFocus(deviceManagementFamilyCameraId)

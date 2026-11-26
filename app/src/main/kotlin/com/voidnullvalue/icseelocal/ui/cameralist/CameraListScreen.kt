@@ -222,6 +222,18 @@ fun CameraListScreen(
                 }
             }
 
+            if (tvUi) {
+                item {
+                    // Code the phone needs for "Enviar a pantalla" (never a camera password).
+                    val linkCode = remember { com.voidnullvalue.icseelocal.screenlink.ScreenLinkReceiver.codeFor(uiContext) }
+                    Text(
+                        "Recibir desde el celular: en la app del celular pulsa «Enviar a pantalla» y escribe el código $linkCode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
             item {
                 Text(
                     "Cámaras guardadas",
