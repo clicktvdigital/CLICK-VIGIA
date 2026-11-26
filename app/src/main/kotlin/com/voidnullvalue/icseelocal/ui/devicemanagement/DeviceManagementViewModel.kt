@@ -113,6 +113,9 @@ data class RecordedFile(
 
     companion object {
         private val DVR_TIME_FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+        /** Ligero chosen by the user is kept for new clips this long, then Full HD again. */
+        private const val DVR_LIGERO_KEEP_MS = 180_000L
     }
 }
 
@@ -1287,15 +1290,17 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     java.time.Duration.between(clipBegin, target).toMillis()
                         .coerceIn(0L, clipDurationMs.coerceAtLeast(0L))
                 else 0L
+                val keepLigero = dvrLigeroChosenAtMs != 0L &&
+                    android.os.SystemClock.elapsedRealtime() - dvrLigeroChosenAtMs < DVR_LIGERO_KEEP_MS
                 _state.value = _state.value.copy(
                     dvrSelectedTime = exactTime,
                     dvrSelectedClip = clip,
                     dvrPlaybackOpen = true,
-                    dvrPlaybackStatus = "Abriendo modo ligero…",
+                    dvrPlaybackStatus = if (keepLigero) "Abriendo modo ligero…" else "Abriendo en Full HD…",
                     dvrPlaybackPositionMs = offsetMs,
                     dvrPlaybackDurationMs = clipDurationMs,
                     dvrPlaybackAspectRatio = 16f / 9f,
-                    dvrPlaybackStreamType = 1,
+                    dvrPlaybackStreamType = if (keepLigero) 1 else 0,
                     playUri = null,
                     playBuffering = false,
                     playProgressBytes = 0,
@@ -1408,9 +1413,14 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 // Never jump to FHD automatically: the user can request the original
                 // main stream manually, avoiding a heavy decoder/network switch.
                 if (playback is SdPlaybackState.Error && _state.value.dvrPlaybackStreamType == 1) {
+                    // Ligero is not recorded for every clip: fall back to Full HD at once
+                    // (same position) instead of leaving the player stuck on an error.
+                    dvrLigeroChosenAtMs = 0L
                     _state.value = _state.value.copy(
-                        dvrPlaybackStatus = "Modo ligero no disponible en esta grabación · pulsa FHD para reintentar",
+                        dvrPlaybackStreamType = 0,
+                        dvrPlaybackStatus = "Modo ligero no disponible en esta grabación · cambiando a Full HD…",
                     )
+                    seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
                 }
             }
         }
@@ -1434,15 +1444,21 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     fun setDvrPlaybackStreamType(streamType: Int) {
         val normalized = if (streamType == 1) 1 else 0
         if (_state.value.dvrPlaybackStreamType == normalized) return
+        dvrLigeroChosenAtMs = if (normalized == 1) android.os.SystemClock.elapsedRealtime() else 0L
         _state.value = _state.value.copy(
             dvrPlaybackStreamType = normalized,
-            dvrPlaybackStatus = if (normalized == 0) "Cambiando a FHD original…" else "Cambiando a modo ligero…",
+            dvrPlaybackStatus = if (normalized == 0) "Cambiando a Full HD…" else "Cambiando a modo ligero…",
         )
-        val surface = dvrPlaybackSurface
-        if (surface != null && surface.isValid && _state.value.dvrPlaybackOpen) {
-            scheduleDvrPlaybackRestart(surface)
+        if (_state.value.dvrPlaybackOpen) {
+            // Same restart as a seek, at the current position: both modes switch in one
+            // step and continue where the user was instead of starting the clip over.
+            seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
         }
     }
+
+    /** When the user last chose Ligero for SD playback (0 = Full HD). Ligero is kept
+     *  for new clips only within [DVR_LIGERO_KEEP_MS]; after that they open in Full HD. */
+    private var dvrLigeroChosenAtMs = 0L
 
     /** Retry the selected DVR event without closing the screen/surface. */
     fun retryDirectDvrPlayback() {

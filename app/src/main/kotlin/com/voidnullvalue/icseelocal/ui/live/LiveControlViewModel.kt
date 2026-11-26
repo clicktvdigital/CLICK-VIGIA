@@ -52,6 +52,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -789,6 +792,9 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         private const val LIST_THUMB_INTERVAL_MS = 4_000L
 
+        /** Ligero (SD) returns to Full HD by itself after this much stable live video. */
+        const val AUTO_FHD_AFTER_MS = 180_000L
+
         /**
          * Dance easter-egg media: the Funkytown video on the Internet Archive, a
          * plain DRM-free MP4 (H.264 + AAC). The on-screen ExoPlayer streams it
@@ -802,6 +808,23 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
     init {
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+        // Ligero (SD) is a temporary mode — chosen by the user, the Blue key, or the TV
+        // freeze watchdog. After AUTO_FHD_AFTER_MS of stable live video in Ligero,
+        // return to Full HD on its own (any change of stream/state restarts the count).
+        viewModelScope.launch {
+            combine(rtspPlayer.mainStream, rtspPlayer.state) { main, st ->
+                !main && st is com.voidnullvalue.icseelocal.video.RtspPlayerState.Live
+            }
+                .distinctUntilChanged()
+                .collectLatest { stableOnLigero ->
+                    if (!stableOnLigero) return@collectLatest
+                    delay(AUTO_FHD_AFTER_MS)
+                    if (!liveSuspendedForDvr && _camera.value != null && !rtspPlayer.mainStream.value) {
+                        _statusToast.value = "Volviendo a Full HD automáticamente"
+                        setStreamType(StreamType.MAIN)
+                    }
+                }
+        }
     }
 
     /**

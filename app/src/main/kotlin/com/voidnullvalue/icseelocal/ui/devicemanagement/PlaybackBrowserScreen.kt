@@ -335,6 +335,8 @@ fun PlaybackBrowserScreen(
             },
             speed = state.dvrPlaybackSpeed,
             onSpeed = viewModel::setDvrPlaybackSpeed,
+            streamType = state.dvrPlaybackStreamType,
+            onStreamType = viewModel::setDvrPlaybackStreamType,
         )
     }
     }
@@ -418,6 +420,8 @@ private fun DirectDvrPlaybackDialog(
     onDismiss: () -> Unit,
     speed: Float,
     onSpeed: (Float) -> Unit,
+    streamType: Int,
+    onStreamType: (Int) -> Unit,
 ) {
     val playbackOrientation = rememberPlaybackOrientationControl()
     // Full-screen layer in the SAME window as the screen, like Grabaciones. A SurfaceView
@@ -532,6 +536,26 @@ private fun DirectDvrPlaybackDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Quality: Full HD (0) / Ligero (1), same as Grabaciones.
+                listOf(0 to "Full HD", 1 to "Ligero").forEach { (type, label) ->
+                    val selected = streamType == type
+                    Box(
+                        Modifier
+                            .tvFocusRing(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) Color(0xFF2EE6C5) else Color(0x33FFFFFF))
+                            .clickable { onStreamType(type) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            label,
+                            color = if (selected) Color(0xFF04231C) else Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
                 listOf(0.5f, 1f, 2f, 4f).forEachIndexed { i, step ->
                     val selected = speed == step
                     Box(

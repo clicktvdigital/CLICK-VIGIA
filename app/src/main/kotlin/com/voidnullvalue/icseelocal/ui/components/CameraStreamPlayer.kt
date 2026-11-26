@@ -282,7 +282,7 @@ fun CameraStreamPlayer(
                                 if (mainStream) "Cambiar a calidad SD" else "Cambiar a calidad HD",
                                 onToggleQuality,
                                 tv = tvControls,
-                                tvLabel = if (mainStream) "Resolución HD" else "Resolución SD",
+                                tvLabel = if (mainStream) "Full HD" else "Volver a Full HD",
                                 keyColor = TvKeyBlue,
                                 focusRequester = firstButtonFocus,
                             )

@@ -659,7 +659,7 @@ fun LiveControlScreen(
                                     android.view.KeyEvent.KEYCODE_PROG_BLUE -> {
                                         if (up) {
                                             viewModel.setStreamType(if (mainStream) StreamType.SUB else StreamType.MAIN)
-                                            tvKeyFeedback = if (mainStream) "Azul · Resolución SD (baja latencia)" else "Azul · Resolución HD"
+                                            tvKeyFeedback = if (mainStream) "Azul · Modo ligero (vuelve solo a Full HD en 3 min)" else "Azul · Full HD"
                                         }
                                         return@onPreviewKeyEvent true
                                     }
@@ -1278,7 +1278,7 @@ private fun StreamActionRow(
         ActionChip(
             label = if (dvrPlayback) {
                 if (dmDvrStreamType == 0) "DVR FHD" else "DVR Ligero"
-            } else if (mainStream) "FHD" else "HD",
+            } else if (mainStream) "FHD" else "Volver a FHD",
             icon = if ((dvrPlayback && dmDvrStreamType == 0) || (!dvrPlayback && mainStream)) Icons.Default.HighQuality else Icons.Default.Hd,
             enabled = true,
             onClick = onToggleQuality,
