@@ -122,6 +122,22 @@ class HardwareVideoDecoder(
                         renderAnchorPtsUs = info.presentationTimeUs
                         targetNs = anchor
                     }
+                    // Pace here instead of queueing frames seconds ahead. DVR clips arrive
+                    // in bursts faster than real time; with no cap every output buffer ended
+                    // up parked on the Surface, input starved for >1.5 s, frames were dropped
+                    // until the next I-frame and FHD/SD playback stuttered. Blocking this
+                    // (non-UI) feeder thread back-pressures the socket, so nothing is lost.
+                    val leadNs = targetNs - System.nanoTime()
+                    if (leadNs > MAX_LEAD_NS) {
+                        val sleepMs = ((leadNs - MAX_LEAD_NS) / 1_000_000L).coerceAtMost(MAX_PACE_SLEEP_MS)
+                        if (sleepMs > 0) {
+                            try {
+                                Thread.sleep(sleepMs)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                            }
+                        }
+                    }
                     mc.releaseOutputBuffer(index, targetNs)
                     released++
                 }
@@ -145,5 +161,8 @@ class HardwareVideoDecoder(
         private const val INITIAL_RENDER_DELAY_NS = 30_000_000L
         private const val REANCHOR_DELAY_NS = 5_000_000L
         private const val MAX_LATE_NS = 500_000_000L
+        /** Frames are handed to the Surface at most this far ahead of their display time. */
+        private const val MAX_LEAD_NS = 120_000_000L
+        private const val MAX_PACE_SLEEP_MS = 1_000L
     }
 }
