@@ -113,9 +113,6 @@ data class RecordedFile(
 
     companion object {
         private val DVR_TIME_FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-
-        /** Ligero chosen by the user is kept for new clips this long, then Full HD again. */
-        private const val DVR_LIGERO_KEEP_MS = 180_000L
     }
 }
 
@@ -2290,3 +2287,6 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
 /** "0,5x" (cámara lenta), "1x", "2x", "4x" — shared by Grabaciones and Calendario. */
 internal fun dvrSpeedLabel(speed: Float): String =
     if (speed < 1f) "0,5x" else "${speed.toInt()}x"
+
+/** Ligero chosen by the user for SD playback is kept for new clips this long, then Full HD again. */
+private const val DVR_LIGERO_KEEP_MS = 180_000L
