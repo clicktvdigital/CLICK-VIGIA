@@ -1390,6 +1390,9 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
 
         sdPlaybackStateJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             controller.state.collect { playback ->
+                // A replaced controller can still emit for a moment: ignore it, or its
+                // Playing/Error would be taken for the new stream's (Ligero ⇄ Full HD).
+                if (sdPlaybackController !== controller) return@collect
                 val text = when (playback) {
                     SdPlaybackState.Idle -> "Detenido"
                     SdPlaybackState.Buffering -> "Abriendo grabación…"
@@ -2328,5 +2331,6 @@ internal fun dvrSpeedLabel(speed: Float): String =
 /** Ligero chosen by the user for SD playback is kept for new clips this long, then Full HD again. */
 private const val DVR_LIGERO_KEEP_MS = 180_000L
 
-/** Frames Ligero must render before the automatic switch to Full HD (~1-2 s of video). */
-private const val DVR_AUTO_FHD_MIN_FRAMES = 25L
+/** Frames Ligero must render before the automatic switch to Full HD (~4-5 s of video;
+ *  on the test camera an earlier switch got no FHD video, a later one worked). */
+private const val DVR_AUTO_FHD_MIN_FRAMES = 100L

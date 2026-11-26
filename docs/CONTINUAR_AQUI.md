@@ -203,3 +203,26 @@ Pendiente:
   Release `v<versionName>` con assets (Obtainium). Los assets de Release no usan la cuota de artefactos.
 - Página de descargas `docs/index.html` (GitHub Pages desde `main` /docs): lee el último Release por API.
 - Test DvripConfigChannelTest: el SET-ack sin eco es Success (cambio intencional de 94c8d73); el servidor de prueba ya no se cuelga (soTimeout + finally).
+
+## Cierre 1.1.16-es.1 — 26 de noviembre de 2026
+
+- Aprobado por el usuario tras pruebas en Android TV y celular (instalación `-r -d`, firma
+  `9d0cc011…1ab5`, versionCode 48). Builds de prueba hechas en la rama temporal
+  `prueba/tv-controles-banner` (workflow de prueba solo en esos commits; rama y borradores eliminados al cerrar).
+- TV: foco neón continuo (Home, panel, Calendario), sin PiP, banner fijo y completo, etiqueta del modo
+  del mando, atajos Rojo/Verde/Amarillo/Azul, Atrás cierra la barra y luego abre el panel panorámico.
+- Celular: fila «Hablar» + «Enviar a pantalla»; tres puntos visibles; icono con el arte oficial
+  (inset 20 % en `mipmap-anydpi-v26/ic_launcher.xml`, autorizado expresamente por el usuario).
+- Enviar a pantalla: `screenlink/` (NSD `_clickvigia._tcp.` + código de 4 dígitos); la TV abre cámaras
+  que ya tiene guardadas, sin enviar contraseñas.
+- Calidad: Ligero vuelve solo a Full HD (en vivo tras 3 min; grabaciones tras ~4-5 s de vídeo).
+  Abrir una grabación directo en Full HD no entrega vídeo en esta cámara: por eso abre en Ligero.
+- DVR fluido: `HardwareVideoDecoder` limita a 120 ms el adelanto de cada fotograma.
+- Calendario: una sola lista con scroll; el reproductor DVR va en la misma ventana (dentro de un
+  Dialog el SurfaceView quedaba negro); velocidades 0,5x/1x/2x/4x y Full HD/Ligero.
+- Web: `docs/index.html` con Open Graph, banner y botones para compartir; imágenes en `docs/branding/`.
+
+### Pendiente
+- Vídeo V380 (protocolo cerrado) y fallo esporádico de Media3 RTSP ante una petición mal formada de la cámara.
+- Decidir con el usuario cómo publicar: la historia antigua de `clicktv-desarrollo` contiene IPs
+  domésticas; `main` es la historia limpia.
