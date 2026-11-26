@@ -198,3 +198,4 @@ Pendiente:
   sin backend de vídeo V380. Repetidores/routers se excluyen porque solo cuentan respuestas de protocolo.
 - TV (PROFILE_TV): LoadControl 1,5/5/0,5/1 s, HEVC por hardware (no PREFER_SOFTWARE), 3 rebuffers en
   60 s → sub-stream. Nunca se escriben IPs reales de la red doméstica en el repo.
+- CI: subidas de artefactos con continue-on-error (cuota de Actions llena por Alerta-EC el 2026-11-25).
