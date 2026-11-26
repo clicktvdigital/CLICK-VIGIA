@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -373,7 +374,7 @@ fun LiveControlScreen(
     }
     LaunchedEffect(tvMode, fullscreen) {
         tvHintVisible = true
-        kotlinx.coroutines.delay(3000)
+        kotlinx.coroutines.delay(5000)
         tvHintVisible = false
     }
     LaunchedEffect(fullscreen, tvDevice) {
@@ -577,10 +578,12 @@ fun LiveControlScreen(
             }
         }
 
+        // TV windowed (after BACK from full screen): panoramic split — video left,
+        // controls/tabs right — instead of the phone column that stretched every
+        // panel across the whole TV width. Phones keep the original column.
+        val videoArea: @Composable (Modifier) -> Unit = { areaModifier ->
         Box(
-            Modifier
-                .fillMaxWidth()
-                .weight(if (fullscreen) 1f else 0.42f)
+            areaModifier
                 .clip(if (fullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(0.dp))
                 .then(
                     if (fullscreen && tvDevice) {
@@ -953,7 +956,8 @@ fun LiveControlScreen(
                 )
             }
         }
-
+        }
+        val lowerPanel: @Composable ColumnScope.() -> Unit = {
         if (!fullscreen) {
             // —— Action row directly under stream ——
             StreamActionRow(
@@ -1101,6 +1105,16 @@ fun LiveControlScreen(
                 }
             }
         }
+        }
+        if (tvDevice && !fullscreen) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                videoArea(Modifier.weight(0.6f).fillMaxHeight())
+                Column(Modifier.weight(0.4f).fillMaxHeight()) { lowerPanel() }
+            }
+        } else {
+            videoArea(Modifier.fillMaxWidth().weight(if (fullscreen) 1f else 0.42f))
+            lowerPanel()
+        }
     }
 
     // Same viewer/state as Calendario: preview thumbnails before preparing/saving a JPEG.
@@ -1245,6 +1259,21 @@ private fun HoldToTalkButton(
         modifier
             .fillMaxWidth()
             .height(44.dp)
+            .tvFocusRing(RoundedCornerShape(22.dp))
+            // Remote: focus with the D-pad, hold OK = talk, release OK = stop.
+            .onPreviewKeyEvent { ev ->
+                val code = ev.nativeKeyEvent.keyCode
+                val isOk = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == android.view.KeyEvent.KEYCODE_ENTER ||
+                    code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (!isOk) return@onPreviewKeyEvent false
+                when (ev.type) {
+                    KeyEventType.KeyDown -> if (ev.nativeKeyEvent.repeatCount == 0) onTalkPress()
+                    KeyEventType.KeyUp -> onTalkRelease()
+                }
+                true
+            }
+            .focusable()
             .clip(RoundedCornerShape(22.dp))
             .background(talkBg)
             .pointerInput(hasMicPermission) {
@@ -1378,12 +1407,19 @@ private fun ControlsPanel(
                             Modifier.widthIn(max = 220.dp).fillMaxWidth(),
                         )
                     }
-                    HoldToTalkButton(
-                        talking = talking,
-                        hasMicPermission = hasMicPermission,
-                        onTalkPress = onTalkPress,
-                        onTalkRelease = onTalkRelease,
-                    )
+                    // Only where there is a microphone (most TVs/TV Boxes have none).
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val hasMic = remember {
+                        ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE)
+                    }
+                    if (hasMic) {
+                        HoldToTalkButton(
+                            talking = talking,
+                            hasMicPermission = hasMicPermission,
+                            onTalkPress = onTalkPress,
+                            onTalkRelease = onTalkRelease,
+                        )
+                    }
                 }
                 CompactPresets(
                     thumbs = presetThumbs,
@@ -1633,14 +1669,20 @@ private fun CompactPresets(
                 }
             }
         }
-        onOpenAvTalk?.let { openAvTalk ->
+        // AVTalk = two-way video call: sends THIS device's camera + mic to the screen of
+        // cameras that have one. It is not Chromecast. Hidden where there is no camera (TVs).
+        val avCtx = androidx.compose.ui.platform.LocalContext.current
+        val hasCamera = remember {
+            avCtx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
+        }
+        if (hasCamera) onOpenAvTalk?.let { openAvTalk ->
             OutlinedButton(
                 onClick = openAvTalk,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(20.dp)),
             ) {
-                Icon(Icons.Default.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.ScreenShare, contentDescription = "Videollamada con la pantalla de la cámara", modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Transmitir", fontSize = 12.sp, maxLines = 1)
+                Text("Videollamada", fontSize = 12.sp, maxLines = 1)
             }
         }
     }
@@ -2425,7 +2467,7 @@ private fun NumberSpinnerField(value: Int, range: IntRange, onChange: (Int) -> U
 
 /** What the remote's arrows do on the full-screen TV live view. OK cycles through them. */
 private enum class TvRemoteMode(val label: String, val hint: String) {
-    PTZ("Mover cámara (PTZ)", "▲▼◀▶ mueven · OK: Zoom"),
+    PTZ("Mover cámara (PTZ)", "▲▼◀▶ giran la cámara · OK: Zoom · Atrás: panel"),
     ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre"),
     FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles"),
 }

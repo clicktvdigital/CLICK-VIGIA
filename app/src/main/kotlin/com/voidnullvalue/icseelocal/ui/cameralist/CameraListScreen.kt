@@ -388,7 +388,7 @@ private fun DiscoveredCameraCard(beacon: DiscoveryBeacon, otherSubnet: Boolean, 
                 }
                 if (beacon.v380Only) {
                     Text(
-                        "Cámara V380 (puerto 8800) detectada. El vídeo V380 todavía no es compatible: se muestra para identificarla.",
+                        "Cámara V380 detectada y accesible (puerto 8800). Su vídeo usa el protocolo cerrado de V380, que exige el ID del equipo y la contraseña de la app V380 con un saludo cifrado propio: todavía no está implementado en Click Vigía. Si el firmware lo permite, activa RTSP u ONVIF en la cámara para verla aquí.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
