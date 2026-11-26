@@ -338,6 +338,7 @@ fun PlaybackBrowserScreen(
             onSpeed = viewModel::setDvrPlaybackSpeed,
             streamType = state.dvrPlaybackStreamType,
             onStreamType = viewModel::setDvrPlaybackStreamType,
+            onRetry = viewModel::retryDirectDvrPlayback,
         )
     }
     }
@@ -423,6 +424,7 @@ private fun DirectDvrPlaybackDialog(
     onSpeed: (Float) -> Unit,
     streamType: Int,
     onStreamType: (Int) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val playbackOrientation = rememberPlaybackOrientationControl()
     // Full-screen layer in the SAME window as the screen, like Grabaciones. A SurfaceView
@@ -555,6 +557,17 @@ private fun DirectDvrPlaybackDialog(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+                // Reload, same as ↻ in Live/Grabaciones: the quick way out of a stalled stream.
+                Box(
+                    Modifier
+                        .tvFocusRing(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0x33FFFFFF))
+                        .clickable { onRetry() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("↻ Recargar", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(6.dp))
                 listOf(0.5f, 1f, 2f, 4f).forEachIndexed { i, step ->

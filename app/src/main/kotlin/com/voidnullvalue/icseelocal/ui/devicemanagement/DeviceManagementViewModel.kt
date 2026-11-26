@@ -1292,6 +1292,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 dvrAutoFhdPending = !keepLigero
                 dvrAutoFhdInProgress = false
                 dvrLigeroFallbackDone = false
+                dvrFhdFallbackDone = false
                 _state.value = _state.value.copy(
                     dvrSelectedTime = exactTime,
                     dvrSelectedClip = clip,
@@ -1431,9 +1432,12 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
                 } else if (playback is SdPlaybackState.Playing && type == 0) {
                     dvrAutoFhdInProgress = false
-                } else if (playback is SdPlaybackState.Error && type == 0 && dvrAutoFhdInProgress) {
-                    // FHD did not answer for this clip: stay in Ligero instead of a black screen.
+                } else if (playback is SdPlaybackState.Error && type == 0 && !dvrFhdFallbackDone) {
+                    // FHD did not answer for this clip (automatic or chosen): go back to Ligero
+                    // once, at the same second, instead of leaving a black screen.
                     dvrAutoFhdInProgress = false
+                    dvrAutoFhdPending = false
+                    dvrFhdFallbackDone = true
                     _state.value = _state.value.copy(
                         dvrPlaybackStreamType = 1,
                         dvrPlaybackStatus = "Full HD no respondió en esta grabación · sigue en modo ligero",
@@ -1496,6 +1500,8 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     private var dvrAutoFhdInProgress = false
     /** Ligero already failed once for this clip and fell back to Full HD (no loops). */
     private var dvrLigeroFallbackDone = false
+    /** Full HD already failed once for this clip and fell back to Ligero (no loops). */
+    private var dvrFhdFallbackDone = false
 
     /** Retry the selected DVR event without closing the screen/surface. */
     fun retryDirectDvrPlayback() {
