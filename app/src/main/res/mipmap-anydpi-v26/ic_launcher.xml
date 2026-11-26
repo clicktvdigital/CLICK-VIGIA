@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@android:color/black" />
-    <foreground android:drawable="@drawable/click_vigia_icono_oficial" />
+    <!-- The official artwork is a full icon (frame + camera + shield). The 17% inset keeps
+         it whole inside the launcher's circle/squircle mask instead of a zoomed crop. -->
+    <foreground>
+        <inset
+            android:drawable="@drawable/click_vigia_icono_oficial"
+            android:inset="17%" />
+    </foreground>
 </adaptive-icon>
