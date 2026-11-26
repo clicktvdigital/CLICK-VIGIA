@@ -188,6 +188,7 @@ micrófono, cámara ni Bluetooth.
 - Instalación: `adb connect <ip-del-tv>:5555` y `adb install -r clickvigia-tv-fhd-armeabi-v7a.apk`
   (o el de TV Box).
 
+- En Grabaciones/Calendario, ▶ cambia de **Videos** a **Fotos de eventos** y ◀ regresa, sin pulsar OK.
 - En TV no hay ventana flotante (PiP): en el lanzador no recibe el foco del mando.
 - El banner panorámico queda fijo arriba en la pantalla principal; el campo IPv4 solo se edita con OK
   (el teclado no atrapa las flechas).

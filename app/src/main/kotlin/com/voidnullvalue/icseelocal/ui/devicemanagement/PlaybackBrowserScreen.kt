@@ -25,6 +25,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.PaddingValues
 import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxSize
@@ -123,6 +132,18 @@ fun PlaybackBrowserScreen(
     val today = remember { LocalDate.now() }
     val selectedDay = state.selectedRecordingDay ?: dayKeys.firstOrNull() ?: today.toString()
     var showEventPhotos by remember { mutableStateOf(false) }
+    val videosTabFocus = remember { FocusRequester() }
+    val photosTabFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    // 1 = focus the Videos tab, 2 = the Fotos tab (after ◀/▶ switched it from inside the list).
+    var tabSwitchFocus by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tabSwitchFocus) {
+        val target = tabSwitchFocus
+        if (target == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(60)
+        runCatching { (if (target == 2) photosTabFocus else videosTabFocus).requestFocus() }
+        tabSwitchFocus = 0
+    }
     val canGoNext = remember(selectedDay, today) {
         runCatching { LocalDate.parse(selectedDay).isBefore(today) }.getOrDefault(false)
     }
@@ -266,10 +287,32 @@ fun PlaybackBrowserScreen(
                         Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (showEventPhotos) OutlinedButton(onClick = { showEventPhotos = false }) { Text("Videos") }
-                        else Button(onClick = { showEventPhotos = false }) { Text("Videos") }
-                        if (showEventPhotos) Button(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
-                        else OutlinedButton(onClick = { showEventPhotos = true }) { Text("Fotos de eventos") }
+                        // TV: ▶ on Videos opens Fotos de eventos and ◀ on Fotos returns to Videos,
+                        // without pressing OK (▲/▼ never change the tab).
+                        val videosTab = Modifier
+                            .focusRequester(videosTabFocus)
+                            .tvFocusRing(RoundedCornerShape(50))
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
+                                    showEventPhotos = true
+                                    tabSwitchFocus = 2
+                                    true
+                                } else false
+                            }
+                        val photosTab = Modifier
+                            .focusRequester(photosTabFocus)
+                            .tvFocusRing(RoundedCornerShape(50))
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                    showEventPhotos = false
+                                    tabSwitchFocus = 1
+                                    true
+                                } else false
+                            }
+                        if (showEventPhotos) OutlinedButton(onClick = { showEventPhotos = false }, modifier = videosTab) { Text("Videos") }
+                        else Button(onClick = { showEventPhotos = false }, modifier = videosTab) { Text("Videos") }
+                        if (showEventPhotos) Button(onClick = { showEventPhotos = true }, modifier = photosTab) { Text("Fotos de eventos") }
+                        else OutlinedButton(onClick = { showEventPhotos = true }, modifier = photosTab) { Text("Fotos de eventos") }
                     }
                     if (showEventPhotos) {
                         Text(
@@ -282,6 +325,24 @@ fun PlaybackBrowserScreen(
                 }
             }
                 items(visibleClips, key = { it.fileName + it.beginTime }) { clip ->
+                  // Remote ▶ / ◀ inside the list: move to the row's buttons first; at the edge,
+                  // ▶ goes to Fotos de eventos and ◀ back to Videos (focus lands on that tab).
+                  Box(
+                    Modifier.onKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        val dir = when (ev.key) {
+                            Key.DirectionRight -> FocusDirection.Right
+                            Key.DirectionLeft -> FocusDirection.Left
+                            else -> return@onKeyEvent false
+                        }
+                        if (focusManager.moveFocus(dir)) return@onKeyEvent true
+                        val toPhotos = dir == FocusDirection.Right
+                        if (toPhotos == showEventPhotos) return@onKeyEvent false
+                        showEventPhotos = toPhotos
+                        tabSwitchFocus = if (toPhotos) 2 else 1
+                        true
+                    },
+                  ) {
                     ClipRow(
                         clip = clip,
                         downloading = state.downloadingClip == clip.fileName,
@@ -292,6 +353,7 @@ fun PlaybackBrowserScreen(
                         photoMode = showEventPhotos,
                         onPhoto = { viewModel.openEventPhoto(clip) },
                     )
+                  }
                 }
         }
     }

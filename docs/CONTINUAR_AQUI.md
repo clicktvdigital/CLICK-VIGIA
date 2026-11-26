@@ -227,6 +227,7 @@ Pendiente:
   principal (sin cambiar el ajuste guardado), copia el fotograma a la resolución del vídeo
   (`SnapshotCapture` agranda la Surface solo durante la copia) y vuelve a Ligero. Fotos de eventos
   (Calendario/Grabaciones): al abrirlas se extrae el fotograma del vídeo principal, sin botón previo.
+- TV: en Grabaciones/Calendario ▶ pasa de Videos a Fotos de eventos y ◀ regresa (desde la pestaña o desde el borde de la lista), sin pulsar OK.
 - Web: `docs/index.html` con Open Graph, banner y botones para compartir; imágenes en `docs/branding/`.
 
 ### Pendiente
