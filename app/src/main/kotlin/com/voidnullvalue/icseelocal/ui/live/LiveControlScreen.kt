@@ -356,6 +356,16 @@ fun LiveControlScreen(
     val tvVideoFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var tvMode by remember { mutableStateOf(TvRemoteMode.PTZ) }
     var tvHintVisible by remember { mutableStateOf(true) }
+    // OK on the last remote mode opens the player's bottom bar (focus on its first button).
+    var tvShowControls by remember { mutableStateOf(0) }
+    // Short on-screen confirmation for the colour keys R/G/Y/B.
+    var tvKeyFeedback by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tvKeyFeedback) {
+        if (tvKeyFeedback != null) {
+            kotlinx.coroutines.delay(2200)
+            tvKeyFeedback = null
+        }
+    }
     LaunchedEffect(tvMode, fullscreen) {
         tvHintVisible = true
         kotlinx.coroutines.delay(3000)
@@ -412,8 +422,13 @@ fun LiveControlScreen(
             }
         }
     }
+    // TV: when the bar closes, give the remote back to the video (PTZ/Zoom/Encuadre).
+    LaunchedEffect(fullscreen, fsChromeVisible, tvDevice) {
+        if (fullscreen && tvDevice && !fsChromeVisible) runCatching { tvVideoFocus.requestFocus() }
+    }
     LaunchedEffect(fullscreen, fsChromeVisible) {
-        if (fullscreen && fsChromeVisible) {
+        // On TV the player times its own bar (longer, reset by the remote).
+        if (fullscreen && fsChromeVisible && !tvDevice) {
             kotlinx.coroutines.delay(3500)
             fsChromeVisible = false
         }
@@ -568,10 +583,42 @@ fun LiveControlScreen(
                             .focusRequester(tvVideoFocus)
                             .focusable()
                             .onPreviewKeyEvent { ev ->
-                                if (fsChromeVisible) return@onPreviewKeyEvent false
                                 val native = ev.nativeKeyEvent
                                 val down = ev.type == KeyEventType.KeyDown
                                 val up = ev.type == KeyEventType.KeyUp
+                                // Colour keys are shortcuts on top of the D-pad + OK path (never replace it),
+                                // bar open or not: R foto · G vídeo · Y audio · B resolución.
+                                when (native.keyCode) {
+                                    android.view.KeyEvent.KEYCODE_PROG_RED -> {
+                                        if (up) {
+                                            viewModel.takeSnapshot()
+                                            tvKeyFeedback = "Rojo · Foto"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_PROG_GREEN -> {
+                                        if (up) {
+                                            viewModel.toggleRecording()
+                                            tvKeyFeedback = if (recording) "Verde · Vídeo detenido" else "Verde · Grabando vídeo"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_PROG_YELLOW -> {
+                                        if (up) {
+                                            viewModel.toggleMute()
+                                            tvKeyFeedback = if (muted) "Amarillo · Audio activado" else "Amarillo · Audio silenciado"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_PROG_BLUE -> {
+                                        if (up) {
+                                            viewModel.setStreamType(if (mainStream) StreamType.SUB else StreamType.MAIN)
+                                            tvKeyFeedback = if (mainStream) "Azul · Resolución SD (baja latencia)" else "Azul · Resolución HD"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                                if (fsChromeVisible) return@onPreviewKeyEvent false
                                 val step = viewportSize.width.coerceAtLeast(1) * 0.08f
                                 when (native.keyCode) {
                                     android.view.KeyEvent.KEYCODE_DPAD_CENTER,
@@ -582,6 +629,7 @@ fun LiveControlScreen(
                                             if (next == null) {
                                                 tvMode = TvRemoteMode.PTZ
                                                 fsChromeVisible = true
+                                                tvShowControls++
                                             } else {
                                                 tvMode = next
                                             }
@@ -846,6 +894,8 @@ fun LiveControlScreen(
                         onOverlayVisibilityChanged = { visible ->
                             if (fullscreen) fsChromeVisible = visible
                         },
+                        tvControls = tvDevice && fullscreen,
+                        showControlsRequest = tvShowControls,
                     )
                 }
             }
@@ -866,10 +916,26 @@ fun LiveControlScreen(
                     )
                 }
             }
+            if (fullscreen && tvDevice) {
+                tvKeyFeedback?.let { msg ->
+                    Text(
+                        msg,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xCC000000))
+                            .border(2.dp, com.voidnullvalue.icseelocal.ui.components.NeonFocus, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                }
+            }
             if (fullscreen && tvDevice && !fsChromeVisible && tvHintVisible) {
                 Text(
                     "Mando: ${tvMode.label} · ${tvMode.hint}" +
-                        if (scale > 1.01f) " · Zoom ${"%.1f".format(scale)}×" else "",
+                        (if (scale > 1.01f) " · Zoom ${"%.1f".format(scale)}×" else "") +
+                        "\nOK hasta «Controles» y ◀▶ + OK en la barra · Atajos: Rojo foto · Verde vídeo · Amarillo audio · Azul resolución",
                     color = Color.White,
                     fontSize = 15.sp,
                     modifier = Modifier

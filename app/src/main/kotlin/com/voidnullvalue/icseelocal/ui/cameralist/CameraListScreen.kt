@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -56,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.voidnullvalue.icseelocal.discovery.DiscoveryBeacon
 import com.voidnullvalue.icseelocal.model.CameraDescriptor
 import com.voidnullvalue.icseelocal.ui.components.AppScaffold
+import com.voidnullvalue.icseelocal.ui.components.BrandHeader
 import com.voidnullvalue.icseelocal.ui.components.GradientButton
 import com.voidnullvalue.icseelocal.ui.components.IconBadge
 import com.voidnullvalue.icseelocal.ui.components.SectionCard
@@ -79,6 +83,8 @@ fun CameraListScreen(
     val discovered by viewModel.discovered.collectAsState()
     val discovering by viewModel.discovering.collectAsState()
     val onlineIds by viewModel.onlineCameras.collectAsState()
+    val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val tvUi = remember { com.voidnullvalue.icseelocal.ui.components.isTelevision(uiContext) }
     val previewThumbs by viewModel.previewThumbs.collectAsState()
     val scanProgress by viewModel.scanProgress.collectAsState()
     val scanMessage by viewModel.scanMessage.collectAsState()
@@ -117,27 +123,40 @@ fun CameraListScreen(
         LazyColumn(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
+            // Room under the last card so the floating "+" never covers its "Añadir" button.
+            contentPadding = PaddingValues(bottom = 104.dp),
         ) {
+            item { BrandHeader() }
             item {
                 SectionCard(title = "Buscar cámaras", icon = Icons.Default.Search) {
                     Text(
-                        "Escanea tu red local (NETIP/Sofia 34567, RTSP 554, ONVIF 80/8080/8899) o vincula una cámara nueva por Bluetooth. Todo ocurre dentro de tu red, sin nube.",
+                        "Busca cámaras NETIP, RTSP, ONVIF y V380 en tu red local o vincula una nueva por Bluetooth. Sin nube.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         GradientButton(
-                            text = if (discovering) "Escaneando…" else "Escanear red local",
+                            text = if (discovering) "Escaneando…" else if (tvUi) "Escanear red local" else "Escanear red",
                             icon = Icons.Default.Search,
                             busy = discovering,
                             onClick = viewModel::refreshDiscovery,
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(10.dp))
-                        FilledTonalButton(onClick = onPairBluetooth) {
-                            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Bluetooth")
+                        // Phone: icon-only so the main action keeps one line even with a large system font.
+                        FilledTonalButton(
+                            onClick = onPairBluetooth,
+                            modifier = Modifier.tvFocusRing(RoundedCornerShape(24.dp)),
+                            contentPadding = if (tvUi) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 14.dp),
+                        ) {
+                            Icon(Icons.Default.Bluetooth, contentDescription = "Vincular por Bluetooth", modifier = Modifier.size(20.dp))
+                            if (tvUi) {
+                                Spacer(Modifier.width(6.dp))
+                                Text("Bluetooth")
+                            }
                         }
                     }
                     FilledTonalButton(
@@ -145,7 +164,15 @@ fun CameraListScreen(
                         enabled = !discovering,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp).tvFocusRing(RoundedCornerShape(20.dp)),
                     ) {
-                        Text("Escaneo ampliado IPv4 (cámaras con IP fija tras repetidor)")
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Escaneo ampliado IPv4", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "Cámaras con IP fija tras repetidor",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     scanProgress?.let { p ->
                         LinearProgressIndicator(
@@ -171,7 +198,8 @@ fun CameraListScreen(
                         OutlinedTextField(
                             value = subnet,
                             onValueChange = { subnet = it },
-                            label = { Text("IPv4 directa o subred: 192.168.1.10 / 192.168.1") },
+                            label = { Text("IPv4 o subred", maxLines = 1) },
+                            placeholder = { Text("192.168.1.10 / 192.168.1", maxLines = 1) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
@@ -268,9 +296,9 @@ private fun SavedCameraCard(
                         )
                     }
                 }
-                Text("${camera.host}:${camera.dvripPort}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${camera.host}:${camera.dvripPort}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 camera.firmwareVersion?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             IconButton(onClick = onSettings) {

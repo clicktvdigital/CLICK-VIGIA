@@ -302,11 +302,14 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     @UnstableApi
     fun setStreamType(type: StreamType) {
         val found = _camera.value ?: return
-        if (found.streamType == type) return
+        val wantMain = type == StreamType.MAIN
+        // Compare with what the player is REALLY playing (it may have fallen back to SD
+        // on its own); only skip when both the saved setting and the live stream match.
+        if (found.streamType == type && rtspPlayer.mainStream.value == wantMain) return
         viewModelScope.launch {
             val updated = found.copy(streamType = type)
             val creds = store.credentialsFor(found.id)
-            store.save(updated, creds)
+            if (found.streamType != type) store.save(updated, creds)
             _camera.value = updated
             val credentials = creds ?: CameraCredentials("", "")
             rtspPlayer.start(
