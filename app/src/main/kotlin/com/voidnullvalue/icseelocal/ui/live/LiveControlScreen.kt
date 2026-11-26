@@ -1274,6 +1274,11 @@ private fun HoldToTalkButton(
                 true
             }
             .focusable()
+            .graphicsLayer {
+                val s = if (talking) 0.97f else 1f
+                scaleX = s
+                scaleY = s
+            }
             .clip(RoundedCornerShape(22.dp))
             .background(talkBg)
             .pointerInput(hasMicPermission) {
@@ -1670,12 +1675,10 @@ private fun CompactPresets(
             }
         }
         // AVTalk = two-way video call: sends THIS device's camera + mic to the screen of
-        // cameras that have one. It is not Chromecast. Hidden where there is no camera (TVs).
-        val avCtx = androidx.compose.ui.platform.LocalContext.current
-        val hasCamera = remember {
-            avCtx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
-        }
-        if (hasCamera) onOpenAvTalk?.let { openAvTalk ->
+        // cameras that have one. It is not Chromecast/Cast. CLICK VIGÍA hides it: the
+        // product targets IP network cameras (live, resolution, photo, video, audio, zoom)
+        // and users confused it with casting or with an analogue door-phone screen.
+        if (SHOW_AV_TALK) onOpenAvTalk?.let { openAvTalk ->
             OutlinedButton(
                 onClick = openAvTalk,
                 modifier = Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(20.dp)),
@@ -2471,3 +2474,6 @@ private enum class TvRemoteMode(val label: String, val hint: String) {
     ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre"),
     FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles"),
 }
+
+/** AVTalk (phone camera -> camera screen) kept in code but not offered in the UI. */
+private const val SHOW_AV_TALK = false
