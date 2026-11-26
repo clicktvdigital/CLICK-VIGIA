@@ -199,3 +199,6 @@ Pendiente:
 - TV (PROFILE_TV): LoadControl 1,5/5/0,5/1 s, HEVC por hardware (no PREFER_SOFTWARE), 3 rebuffers en
   60 s → sub-stream. Nunca se escriben IPs reales de la red doméstica en el repo.
 - CI: subidas de artefactos con continue-on-error (cuota de Actions llena por Alerta-EC el 2026-11-25).
+- Release manual (`release.yml`): 4 perfiles firmados, verificación de certificado único, SHA256SUMS,
+  Release `v<versionName>` con assets (Obtainium). Los assets de Release no usan la cuota de artefactos.
+- Página de descargas `docs/index.html` (GitHub Pages desde `main` /docs): lee el último Release por API.

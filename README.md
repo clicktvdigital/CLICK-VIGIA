@@ -27,8 +27,14 @@ externo que pueden desaparecer.
 
 Funciona en **celulares, tablets, Android TV y TV Box**.
 
+> **Resumen ejecutivo.** App Android sin nube para recuperar el control de cámaras IP chinas
+> (iCSee/XMEye/Xiongmai, ONVIF, RTSP; V380 detectadas) desde el celular, Android TV y TV Box:
+> escaneo automático IPv4 multi-protocolo, vídeo de baja latencia en TV, mando D-pad con
+> PTZ/Zoom/Encuadre, 4 APK con la misma firma y actualizaciones con Obtainium.
+
 ## Índice
 
+- [Descarga, instalación y Obtainium](#descarga-instalación-y-obtainium)
 - [Qué hace](#qué-hace)
 - [Escaneo automático de cámaras locales](#escaneo-automático-de-cámaras-locales)
 - [Barrido IPv4 limpio tras routers y repetidores](#barrido-ipv4-limpio-tras-routers-y-repetidores)
@@ -40,6 +46,19 @@ Funciona en **celulares, tablets, Android TV y TV Box**.
 - [Arquitectura](#arquitectura)
 - [Documentación técnica](#documentación-técnica)
 - [Créditos y licencia](#créditos-y-licencia)
+
+## Descarga, instalación y Obtainium
+
+- **Página de descargas:** `docs/index.html` (GitHub Pages, carpeta `/docs` de `main`): logo, botones
+  a los 4 APK del último Release y sus SHA-256, leídos de la API de GitHub.
+- **Release:** cada versión `v<versionName>` (por ejemplo `v1.1.16-es.1`) adjunta los 4 APK como assets
+  directos más `SHA256SUMS.txt`. Enlaces estables:
+  `https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/<nombre>.apk`.
+- **Obtainium:** añade `https://github.com/clicktvdigital/CLICK-VIGIA` y en *Filtrar APK por expresión
+  regular* pon `clickvigia-tv-fhd`, `clickvigia-tvbox-hd`, `clickvigia-phone-arm64` o
+  `clickvigia-phone-armeabi-v7a` según el equipo. Al compartir la firma, Obtainium actualiza encima.
+- **Verificar:** `sha256sum -c SHA256SUMS.txt`.
+- **ADB:** `adb install -r -d <apk>` (misma firma: conserva datos).
 
 ## Qué hace
 
@@ -187,7 +206,8 @@ Requisitos: JDK 17 y Android SDK 36.
 - Identificador Android: `com.clicktvdigital.vigia`. Namespace Kotlin heredado:
   `com.voidnullvalue.icseelocal`.
 - **Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): solo manual
-  (*Run workflow*); un push a `main` nunca publica versiones por sí solo.
+  (*Run workflow*): compila los 4 perfiles firmados, comprueba que comparten certificado, genera
+  `SHA256SUMS.txt` y crea/actualiza el Release `v<versionName>`. Un push a `main` nunca publica nada.
 - Compilar en ARM64 (Termux/proot): ver [`BUILDING_IN_PROOT.md`](BUILDING_IN_PROOT.md).
 - Pruebas contra hardware real: parámetros en `local-test.properties` (ignorado por git;
   plantilla en `local-test.properties.example`). Ver [`TESTING.md`](TESTING.md).
@@ -233,6 +253,19 @@ sin romper las existentes.
 - `origin` apunta al proyecto original y solo se usa como upstream: nunca recibe nuestros cambios.
 - Las compilaciones Android se hacen en GitHub Actions. Un workflow de continuidad exige actualizar
   este README y `docs/CONTINUAR_AQUI.md` cuando cambia código o configuración.
+
+## Herramientas empleadas
+
+| Herramienta | Uso en el proyecto |
+|---|---|
+| Android SDK 36, Gradle 9 / AGP 9, Kotlin 2.4, Jetpack Compose, Media3 | Compilación, interfaz y reproducción RTSP. |
+| GitHub Actions | CI (APK debug, 4 perfiles firmados, pruebas unitarias) y Release manual con assets y SHA-256. |
+| GitHub Pages | Página de descargas en `docs/`. |
+| ADB | Instalación encima (`-r -d`) y verificación en celular, Android TV y TV Box; pruebas de red de solo lectura. |
+| `graphify` | Grafo de conocimiento del código (módulos, dependencias, comunidades) para el sondeo y el análisis de impacto. Salida local en `graphify-out/`, fuera de git. |
+| `jcodemunch-mcp` (jcode) | Índice de símbolos del código para localizar funciones y llamadas antes de cada cambio. |
+| Skills `replica-*` | Evaluadas al planificar; están pensadas para reconstruir apps de terceros y no aplicaban: no generaron código de este repositorio. |
+| Obtainium | Canal de actualización recomendado para usuarios finales. |
 
 ## Créditos y licencia
 

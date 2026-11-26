@@ -1,7 +1,9 @@
 name: Build & Release
 
-# CLICK VIGÍA: solo manual. Un push a main ya no crea tags ni Releases automáticamente;
-# publicar una versión es una decisión explícita (Actions → Build & Release → Run workflow).
+# CLICK VIGÍA: publicación SOLO manual (Actions → Build & Release → Run workflow).
+# Compila los 4 perfiles con la firma permanente (Secrets), genera SHA256SUMS.txt y
+# adjunta todo al Release v<versionName> como assets directos (compatible con Obtainium).
+# Los assets de Release no consumen la cuota de artefactos de Actions.
 on:
   workflow_dispatch:
 
@@ -9,90 +11,32 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-main
+  group: release-click-vigia
   cancel-in-progress: false
 
 jobs:
-  build:
-    # Commits made by this workflow use GITHUB_TOKEN and normally do not
-    # retrigger workflows, but keep an explicit guard to prevent release loops.
-    if: github.actor != 'github-actions[bot]'
+  release:
+    if: github.repository == 'clicktvdigital/CLICK-VIGIA'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
-      - name: Determine and bump release version
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Neutralize proot-only aapt2 override
+        run: sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
+
+      - name: Read version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
-
-          CURRENT_VERSION="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
-          CURRENT_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n1)"
-
-          if [ -z "$CURRENT_VERSION" ] || [ -z "$CURRENT_CODE" ]; then
-            echo "Could not determine versionName/versionCode from app/build.gradle.kts" >&2
-            exit 1
-          fi
-
-          CURRENT_TAG="v$CURRENT_VERSION"
-          VERSION="$CURRENT_VERSION"
-          CODE="$CURRENT_CODE"
-          TARGET_SHA="$GITHUB_SHA"
-
-          # If the checked-in version has already shipped, this is an ordinary
-          # main update/merge. Automatically advance the patch version and
-          # Android versionCode before building the release.
-          if gh release view "$CURRENT_TAG" >/dev/null 2>&1; then
-            if [[ "$CURRENT_VERSION" =~ ^([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
-              MAJOR="${BASH_REMATCH[1]}"
-              MINOR="${BASH_REMATCH[2]}"
-              PATCH="${BASH_REMATCH[4]:-0}"
-            else
-              echo "versionName '$CURRENT_VERSION' is not X.Y or X.Y.Z; refusing to guess the next release" >&2
-              exit 1
-            fi
-
-            VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
-            CODE="$((CURRENT_CODE + 1))"
-
-            sed -i -E "s/^([[:space:]]*)versionCode = [0-9]+/\\1versionCode = $CODE/" app/build.gradle.kts
-            sed -i -E "s/^([[:space:]]*)versionName = \"[^\"]+\"/\\1versionName = \"$VERSION\"/" app/build.gradle.kts
-
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add app/build.gradle.kts
-            git commit -m "chore(release): bump version to $VERSION"
-            git push origin HEAD:main
-            TARGET_SHA="$(git rev-parse HEAD)"
-          fi
-
-          TAG="v$VERSION"
-          APK="clickvigia-phone-arm64-v8a-$TAG.apk"
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; refusing to overwrite it." >&2
-            exit 1
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          NAME=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+          CODE=$(sed -n 's/^ *versionCode = \([0-9]*\)/\1/p' app/build.gradle.kts | head -1)
+          test -n "$NAME" && test -n "$CODE"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
-
-          echo "Publishing $TAG (versionCode $CODE) at $TARGET_SHA"
-
-      # The committed gradle.properties pins aapt2 to a local ARM/proot toolchain
-      # path (see BUILDING_IN_PROOT.md) that does not exist on CI. Drop it so the
-      # standard Maven-distributed aapt2 is used on the x86_64 runner.
-      - name: Neutralize proot-only aapt2 override
-        run: sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
+          echo "tag=v$NAME" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -109,52 +53,71 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests
-        run: ./gradlew testPhoneArm64DebugUnitTest
+      - name: Prepare release keystore
+        shell: bash
+        env:
+          CLICK_VIGIA_KEYSTORE_B64: ${{ secrets.CLICK_VIGIA_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$CLICK_VIGIA_KEYSTORE_B64"
+          printf "%s" "$CLICK_VIGIA_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/click-vigia-release.jks"
+          chmod 600 "$RUNNER_TEMP/click-vigia-release.jks"
 
-      - name: Build release APK
-        run: ./gradlew assembleRelease -x test
+      - name: Build the 4 signed profiles
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1"
+          CLICK_VIGIA_KEYSTORE_PATH: ${{ runner.temp }}/click-vigia-release.jks
+          CLICK_VIGIA_STORE_PASSWORD: ${{ secrets.CLICK_VIGIA_STORE_PASSWORD }}
+          CLICK_VIGIA_KEY_ALIAS: ${{ secrets.CLICK_VIGIA_KEY_ALIAS }}
+          CLICK_VIGIA_KEY_PASSWORD: ${{ secrets.CLICK_VIGIA_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --max-workers=1 --console=plain --stacktrace
 
-      - name: Name the artifact
-        run: cp app/build/outputs/apk/phoneArm64/release/app-phoneArm64-release.apk "${{ steps.release.outputs.apk }}"
+      - name: Name APKs and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=app/build/outputs/apk
+          mkdir -p dist
+          cp "$OUT/tvFhd/release/app-tvFhd-release.apk"           dist/clickvigia-tv-fhd-armeabi-v7a.apk
+          cp "$OUT/tvboxHd/release/app-tvboxHd-release.apk"       dist/clickvigia-tvbox-hd-armeabi-v7a.apk
+          cp "$OUT/phoneArm64/release/app-phoneArm64-release.apk" dist/clickvigia-phone-arm64-v8a.apk
+          cp "$OUT/phoneArmv7/release/app-phoneArmv7-release.apk" dist/clickvigia-phone-armeabi-v7a.apk
+          # Todos deben llevar la misma firma de release (actualización encima y Obtainium).
+          APKSIGNER="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -1)apksigner"
+          for f in dist/*.apk; do
+            "$APKSIGNER" verify --print-certs "$f" | grep -m1 'SHA-256 digest' | sed "s|^|$(basename "$f"): |"
+          done | tee dist/certs.txt
+          test "$(cut -d: -f3- dist/certs.txt | sort -u | wc -l)" = 1
+          rm dist/certs.txt
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.release.outputs.apk }}
-          path: ${{ steps.release.outputs.apk }}
-          if-no-files-found: error
-
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
         run: |
-          {
-            printf '%s\n' \
-              'Release build (assembleRelease). Install directly on an Android device' \
-              '(enable "install unknown apps" for your file manager or browser).' \
-              ''
+          set -euo pipefail
+          cat > notes.md <<EOF
+          CLICK VIGÍA $NAME (versionCode $CODE) — Alerta Click Vigía, Control Local de Cámaras IP.
 
-            if [ "${{ steps.release.outputs.version }}" = "1.1" ]; then
-              printf '%s\n' \
-                '### AVTalk phone-to-camera broadcasting' \
-                '' \
-                'AVTalk is now a verified working feature on compatible cameras with a built-in display/speaker. It sends the Android device camera as H.265 video and microphone audio as G.711 A-law directly to the camera.' \
-                '' \
-                'Major thanks to @jericjan for reverse-engineering AVTalk, providing the working main.py reference implementation, hardware-testing the Android port, and reporting the client preview rotation bug fixed for this release.' \
-                ''
-            fi
+          | APK | Para |
+          |---|---|
+          | clickvigia-tv-fhd-armeabi-v7a.apk | Android TV Full HD (1920×1080) |
+          | clickvigia-tvbox-hd-armeabi-v7a.apk | TV Box HD (1280×720), perfil ligero |
+          | clickvigia-phone-arm64-v8a.apk | Celular moderno (64 bits) |
+          | clickvigia-phone-armeabi-v7a.apk | Celular antiguo (32 bits) |
 
-            printf '%s\n' \
-              'Signed with the standard Android debug key so it is sideload-installable;' \
-              'swap in a real keystore/signing config to publish through a store.' \
-              '' \
-              '<sub>♪ ..._that'"'"'s the melody to funkytown_ ♪</sub>'
-          } > release-notes.md
-
-          gh release create "${{ steps.release.outputs.tag }}" \
-            "${{ steps.release.outputs.apk }}" \
-            --target "${{ steps.release.outputs.target_sha }}" \
-            --title "${{ steps.release.outputs.tag }}" \
-            --notes-file release-notes.md \
-            --generate-notes
+          Los cuatro comparten paquete (com.clicktvdigital.vigia) y firma: se instalan encima sin perder datos.
+          Verificación: SHA256SUMS.txt. Requiere Android 8.0+.
+          Obtainium: añade la URL del repositorio y usa el filtro de APK del README.
+          EOF
+          sed -i 's/^          //' notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt \
+              --target "$GITHUB_SHA" --title "CLICK VIGÍA $NAME" --notes-file notes.md --latest
+          fi
