@@ -25,9 +25,12 @@ val NeonFocus = androidx.compose.ui.graphics.Color(0xFF00F5FF)
  * Place it BEFORE `clickable`/`Surface` content in the chain so it observes the
  * focus of the element it decorates.
  */
-fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(18.dp)): Modifier = composed {
+fun Modifier.tvFocusRing(
+    shape: Shape = RoundedCornerShape(18.dp),
+    // Cyan-filled elements (brand gradient) need a ring that contrasts with cyan.
+    ring: androidx.compose.ui.graphics.Color = NeonFocus,
+): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val ring = NeonFocus
     this
         .onFocusChanged { focused = it.hasFocus }
         .graphicsLayer {

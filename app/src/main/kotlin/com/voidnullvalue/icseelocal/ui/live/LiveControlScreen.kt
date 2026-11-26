@@ -441,6 +441,15 @@ fun LiveControlScreen(
             }
         }
     }
+    // TV windowed (panoramic panel after BACK): the remote starts on the action row,
+    // never on nothing.
+    val tvPanelFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(fullscreen, tvDevice) {
+        if (tvDevice && !fullscreen) {
+            kotlinx.coroutines.delay(250)
+            runCatching { tvPanelFocus.requestFocus() }
+        }
+    }
     // TV: when the bar closes, give the remote back to the video (PTZ/Zoom/Encuadre).
     LaunchedEffect(fullscreen, fsChromeVisible, tvDevice) {
         if (fullscreen && tvDevice && !fsChromeVisible) runCatching { tvVideoFocus.requestFocus() }
@@ -492,7 +501,7 @@ fun LiveControlScreen(
         val window = activity?.window
         if (fullscreen) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-            fsChromeVisible = true
+            fsChromeVisible = !tvDevice
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 WindowInsetsControllerCompat(window, window.decorView).let { c ->
@@ -913,7 +922,9 @@ fun LiveControlScreen(
                         recordElapsedLabel = if (recording) formatDuration(recordElapsedMs) else null,
                         bitrateLabel = "↓ ${formatObservedRate(appReceiveBps)}   ↑ ${formatObservedRate(appTransmitBps)} (app)",
                         showOverlay = true,
-                        overlayInitiallyVisible = fullscreen,
+                        // TV: start with the bar closed so the remote lands on the video (PTZ);
+                        // OK through the modes (or a tap) opens it.
+                        overlayInitiallyVisible = fullscreen && !tvDevice,
                         fullscreen = fullscreen,
                         onBindPlayerView = viewModel::bindPlayerView,
                         onToggleMute = viewModel::toggleMute,
@@ -1006,6 +1017,7 @@ fun LiveControlScreen(
         if (!fullscreen) {
             // —— Action row directly under stream ——
             StreamActionRow(
+                modifier = Modifier.focusRequester(tvPanelFocus),
                 mainStream = mainStream,
                 muted = muted,
                 recording = recording,
@@ -1251,9 +1263,10 @@ private fun StreamActionRow(
     onZoomOut: () -> Unit,
     onResetZoom: () -> Unit,
     onFullscreen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -2234,6 +2247,7 @@ private fun TabChip(
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
     Box(
         modifier
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .clickable(onClick = onClick)
@@ -2254,6 +2268,7 @@ private fun ActionChip(label: String, icon: ImageVector, enabled: Boolean = true
     Row(
         Modifier
             .height(40.dp)
+            .tvFocusRing(RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(enabled = enabled, onClick = onClick)
@@ -2273,6 +2288,7 @@ private fun ActionIcon(icon: ImageVector, onClick: () -> Unit, tint: Color = Mat
         onClick = onClick,
         modifier = Modifier
             .size(40.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
@@ -2311,6 +2327,7 @@ private fun MiniToggle(icon: ImageVector, active: Boolean, label: String, onClic
         onClick = onClick,
         modifier = Modifier
             .size(36.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
@@ -2322,7 +2339,7 @@ private fun MiniToggle(icon: ImageVector, active: Boolean, label: String, onClic
 private fun SmallOverlayBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(36.dp).clip(CircleShape).background(OverlayBg),
+        modifier = Modifier.size(36.dp).tvFocusRing(CircleShape).clip(CircleShape).background(OverlayBg),
     ) {
         Icon(icon, desc, tint = Color.White, modifier = Modifier.size(18.dp))
     }

@@ -145,7 +145,9 @@ fun CameraStreamPlayer(
             is RtspPlayerState.Offline,
             is RtspPlayerState.AuthenticationFailed,
             is RtspPlayerState.Error,
-            -> chromeVisible = true
+            // TV: the status scrim already shows the state; opening the bar here would
+            // pull the remote's focus away from the video (PTZ/Zoom) behind the user's back.
+            -> if (!tvControls) chromeVisible = true
             else -> Unit
         }
     }
@@ -249,9 +251,13 @@ fun CameraStreamPlayer(
                     if (tvControls) {
                         Text(
                             "Barra de controles · ◀ ▶ elegir · OK activar · Atrás: volver al vídeo",
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = Color.White,
                             fontSize = 12.sp,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 104.dp)
+                                .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                     // Bottom controls
