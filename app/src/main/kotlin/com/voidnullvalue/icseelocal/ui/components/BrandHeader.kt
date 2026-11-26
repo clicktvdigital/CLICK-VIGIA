@@ -29,7 +29,7 @@ fun BrandHeader(modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(res),
         contentDescription = "CLICK VIGÍA by CLICK TV DIGITAL",
-        contentScale = ContentScale.Crop,
+        contentScale = ContentScale.Fit,
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 8.dp)

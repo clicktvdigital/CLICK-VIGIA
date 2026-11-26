@@ -927,7 +927,8 @@ fun LiveControlScreen(
                         onReconnect = viewModel::reconnectRtsp,
                         onFullscreen = { fullscreen = true },
                         onExitFullscreen = { resetZoom(); fullscreen = false },
-                        onEnterPip = { mainActivity?.enterPipIfEligible() },
+                        // TV: no floating window (it traps the remote); phones keep PiP.
+                        onEnterPip = if (tvDevice) null else ({ mainActivity?.enterPipIfEligible() }),
                         onOverlayVisibilityChanged = { visible ->
                             if (fullscreen) fsChromeVisible = visible
                         },
@@ -967,6 +968,21 @@ fun LiveControlScreen(
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     )
                 }
+            }
+            // TV: always-visible mode badge, so the user knows what the arrows and OK do now.
+            if (fullscreen && tvDevice && !fsChromeVisible && !tvHintVisible) {
+                Text(
+                    "Mando: ${tvMode.label} · OK: ${tvMode.next}",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 20.dp, top = 20.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x99000000))
+                        .border(1.dp, com.voidnullvalue.icseelocal.ui.components.NeonFocus, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
             if (fullscreen && tvDevice && !fsChromeVisible && tvHintVisible) {
                 Text(
@@ -2498,10 +2514,10 @@ private fun NumberSpinnerField(value: Int, range: IntRange, onChange: (Int) -> U
 }
 
 /** What the remote's arrows do on the full-screen TV live view. OK cycles through them. */
-private enum class TvRemoteMode(val label: String, val hint: String) {
-    PTZ("Mover cámara (PTZ)", "▲▼◀▶ giran la cámara · OK: Zoom · Atrás: panel"),
-    ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre"),
-    FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles"),
+private enum class TvRemoteMode(val label: String, val hint: String, val next: String) {
+    PTZ("Mover cámara (PTZ)", "▲▼◀▶ giran la cámara · OK: Zoom · Atrás: panel", "Zoom"),
+    ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre", "Encuadre"),
+    FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles", "barra de controles"),
 }
 
 /** AVTalk (phone camera -> camera screen) kept in code but not offered in the UI. */

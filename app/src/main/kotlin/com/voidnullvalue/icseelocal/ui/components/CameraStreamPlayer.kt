@@ -159,7 +159,17 @@ fun CameraStreamPlayer(
                         .pointerInput(showOverlay) {
                             detectTapGestures { if (showOverlay) chromeVisible = !chromeVisible }
                         }
-                        .onPreviewKeyEvent { interaction++; false }
+                        .onPreviewKeyEvent { ev ->
+                            interaction++
+                            // BACK with the bar open closes only the bar (the arrows return to
+                            // the video); a second BACK leaves full screen as before.
+                            if (chromeVisible && ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                                if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) chromeVisible = false
+                                true
+                            } else {
+                                false
+                            }
+                        }
                 } else {
                     Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -206,7 +216,7 @@ fun CameraStreamPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (fullscreen && onExitFullscreen != null) {
-                                OverlayIconButton(Icons.Default.Close, "Salir de pantalla completa", onExitFullscreen, tv = tvControls)
+                                OverlayIconButton(Icons.Default.Close, "Salir de pantalla completa", onExitFullscreen, tv = tvControls, tvLabel = "Salir")
                             }
                             Column(Modifier.weight(1f)) {
                                 if (title != null) {
@@ -236,6 +246,14 @@ fun CameraStreamPlayer(
                         }
                     }
 
+                    if (tvControls) {
+                        Text(
+                            "Barra de controles · ◀ ▶ elegir · OK activar · Atrás: volver al vídeo",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
+                        )
+                    }
                     // Bottom controls
                     Row(
                         Modifier

@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +87,8 @@ fun CameraListScreen(
     val onlineIds by viewModel.onlineCameras.collectAsState()
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val tvUi = remember { com.voidnullvalue.icseelocal.ui.components.isTelevision(uiContext) }
+    var editingSubnet by remember { mutableStateOf(false) }
+    val subnetFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     // TV: the remote starts on the main action, not on whatever Compose picks first.
     val scanFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(tvUi) {
@@ -115,13 +118,18 @@ fun CameraListScreen(
         title = "Alerta Click Vigía",
         subtitle = "Control Local de Cámaras IP",
         actions = {
-            IconButton(onClick = onOpenGrid, enabled = saved.isNotEmpty()) {
+            IconButton(
+                onClick = onOpenGrid,
+                enabled = saved.isNotEmpty(),
+                modifier = Modifier.tvFocusRing(CircleShape),
+            ) {
                 Icon(Icons.Default.GridView, contentDescription = "Cuadrícula de cámaras")
             }
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddManual,
+                modifier = Modifier.tvFocusRing(RoundedCornerShape(16.dp)),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ) {
@@ -129,157 +137,193 @@ fun CameraListScreen(
             }
         },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            // Room under the last card so the floating "+" never covers its "Añadir" button.
-            contentPadding = PaddingValues(bottom = 104.dp),
-        ) {
-            item { BrandHeader() }
-            item {
-                SectionCard(title = "Buscar cámaras", icon = Icons.Default.Search) {
-                    Text(
-                        "Busca cámaras NETIP, RTSP, ONVIF y V380 en tu red local o vincula una nueva por Bluetooth. Sin nube.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GradientButton(
-                            text = if (discovering) "Escaneando…" else if (tvUi) "Escanear red local" else "Escanear red",
-                            icon = Icons.Default.Search,
-                            busy = discovering,
-                            onClick = viewModel::refreshDiscovery,
-                            modifier = Modifier.weight(1f).focusRequester(scanFocus),
+        // TV: the panoramic banner stays fixed above the list, so moving the focus
+        // never scrolls it out of view or cuts it; phones scroll it with the list.
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            if (tvUi) BrandHeader()
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                // Room under the last card so the floating "+" never covers its "Añadir" button.
+                contentPadding = PaddingValues(bottom = 104.dp),
+            ) {
+                if (!tvUi) item { BrandHeader() }
+                item {
+                    SectionCard(title = "Buscar cámaras", icon = Icons.Default.Search) {
+                        Text(
+                            "Busca cámaras NETIP, RTSP, ONVIF y V380 en tu red local o vincula una nueva por Bluetooth. Sin nube.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.width(10.dp))
-                        // Phone: icon-only so the main action keeps one line even with a large system font.
-                        FilledTonalButton(
-                            onClick = onPairBluetooth,
-                            modifier = Modifier.tvFocusRing(RoundedCornerShape(24.dp)),
-                            contentPadding = if (tvUi) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 14.dp),
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Bluetooth, contentDescription = "Vincular por Bluetooth", modifier = Modifier.size(20.dp))
-                            if (tvUi) {
-                                Spacer(Modifier.width(6.dp))
-                                Text("Bluetooth")
+                            GradientButton(
+                                text = if (discovering) "Escaneando…" else if (tvUi) "Escanear red local" else "Escanear red",
+                                icon = Icons.Default.Search,
+                                busy = discovering,
+                                onClick = viewModel::refreshDiscovery,
+                                modifier = Modifier.weight(1f).focusRequester(scanFocus),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            // Phone: icon-only so the main action keeps one line even with a large system font.
+                            FilledTonalButton(
+                                onClick = onPairBluetooth,
+                                modifier = Modifier.tvFocusRing(RoundedCornerShape(24.dp)),
+                                contentPadding = if (tvUi) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 14.dp),
+                            ) {
+                                Icon(Icons.Default.Bluetooth, contentDescription = "Vincular por Bluetooth", modifier = Modifier.size(20.dp))
+                                if (tvUi) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Bluetooth")
+                                }
                             }
                         }
-                    }
-                    FilledTonalButton(
-                        onClick = viewModel::scanExtended,
-                        enabled = !discovering,
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).tvFocusRing(RoundedCornerShape(20.dp)),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Escaneo ampliado IPv4", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FilledTonalButton(
+                            onClick = viewModel::scanExtended,
+                            enabled = !discovering,
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).tvFocusRing(RoundedCornerShape(20.dp)),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Escaneo ampliado IPv4", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "Cámaras con IP fija tras repetidor",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        scanProgress?.let { p ->
+                            LinearProgressIndicator(
+                                progress = { if (p.total == 0) 0f else p.done.toFloat() / p.total },
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            )
                             Text(
-                                "Cámaras con IP fija tras repetidor",
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                "Revisados ${p.done} de ${p.total} equipos…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
                             )
                         }
+                        scanMessage?.let { msg ->
+                            Text(
+                                msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // TV: TV keyboards open on mere focus and then swallow the arrows, so the
+                            // field is a button until OK is pressed; leaving it ends editing.
+                            if (tvUi && !editingSubnet) {
+                                Surface(
+                                    onClick = { editingSubnet = true },
+                                    modifier = Modifier.weight(1f).tvFocusRing(RoundedCornerShape(12.dp)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                        Text("IPv4 o subred · OK para editar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(subnet.ifBlank { "192.168.1.10 / 192.168.1" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                    }
+                                }
+                            } else {
+                                var hadFocus by remember { mutableStateOf(false) }
+                                OutlinedTextField(
+                                    value = subnet,
+                                    onValueChange = { subnet = it },
+                                    label = { Text("IPv4 o subred", maxLines = 1) },
+                                    placeholder = { Text("192.168.1.10 / 192.168.1", maxLines = 1) },
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                                        if (tvUi) editingSubnet = false
+                                        if (subnet.isNotBlank()) viewModel.sweepSubnet(subnet)
+                                    }),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(subnetFocus)
+                                        .onFocusChanged {
+                                            if (it.isFocused) hadFocus = true
+                                            else if (tvUi && hadFocus) editingSubnet = false
+                                        },
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                LaunchedEffect(editingSubnet) {
+                                    if (tvUi && editingSubnet) {
+                                        kotlinx.coroutines.delay(60)
+                                        runCatching { subnetFocus.requestFocus() }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            GradientButton(text = "Buscar", enabled = !discovering && subnet.isNotBlank(), onClick = { viewModel.sweepSubnet(subnet) })
+                        }
                     }
-                    scanProgress?.let { p ->
-                        LinearProgressIndicator(
-                            progress = { if (p.total == 0) 0f else p.done.toFloat() / p.total },
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        )
+                }
+
+                if (tvUi) {
+                    item {
+                        // Code the phone needs for "Enviar a pantalla" (never a camera password).
+                        val linkCode = remember { com.voidnullvalue.icseelocal.screenlink.ScreenLinkReceiver.codeFor(uiContext) }
                         Text(
-                            "Revisados ${p.done} de ${p.total} equipos…",
+                            "Recibir desde el celular: en la app del celular pulsa «Enviar a pantalla» y escribe el código $linkCode",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = 10.dp),
                         )
                     }
-                    scanMessage?.let { msg ->
-                        Text(
-                            msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = subnet,
-                            onValueChange = { subnet = it },
-                            label = { Text("IPv4 o subred", maxLines = 1) },
-                            placeholder = { Text("192.168.1.10 / 192.168.1", maxLines = 1) },
-                            // TV: landing on the field with the D-pad must not open the keyboard
-                            // (it traps the arrows); OK opens it.
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(showKeyboardOnFocus = !tvUi),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        GradientButton(text = "Buscar", enabled = !discovering && subnet.isNotBlank(), onClick = { viewModel.sweepSubnet(subnet) })
-                    }
                 }
-            }
-
-            if (tvUi) {
-                item {
-                    // Code the phone needs for "Enviar a pantalla" (never a camera password).
-                    val linkCode = remember { com.voidnullvalue.icseelocal.screenlink.ScreenLinkReceiver.codeFor(uiContext) }
-                    Text(
-                        "Recibir desde el celular: en la app del celular pulsa «Enviar a pantalla» y escribe el código $linkCode",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
-                }
-            }
-            item {
-                Text(
-                    "Cámaras guardadas",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
-                )
-            }
-            if (saved.isEmpty()) {
                 item {
                     Text(
-                        "Todavía no hay cámaras guardadas. Busca en tu red o pulsa + para añadir una.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                }
-            }
-            items(saved, key = { it.id }) { camera ->
-                SavedCameraCard(
-                    camera = camera,
-                    online = camera.id in onlineIds,
-                    preview = previewThumbs[camera.id],
-                    onClick = { onOpenCamera(camera.id) },
-                    onSettings = { onOpenSettings(camera.id) },
-                )
-            }
-
-            if (discovered.isNotEmpty()) {
-                item {
-                    Text(
-                        "Encontradas en la red local",
+                        "Cámaras guardadas",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
                     )
                 }
-                items(discovered, key = { it.identityKey }) { beacon ->
-                    DiscoveredCameraCard(
-                        beacon,
-                        otherSubnet = deviceSubnet.isNotBlank() && !beacon.hostIp.startsWith("$deviceSubnet."),
-                        onAdd = { onAddDiscovered(beacon) },
+                if (saved.isEmpty()) {
+                    item {
+                        Text(
+                            "Todavía no hay cámaras guardadas. Busca en tu red o pulsa + para añadir una.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+                items(saved, key = { it.id }) { camera ->
+                    SavedCameraCard(
+                        camera = camera,
+                        online = camera.id in onlineIds,
+                        preview = previewThumbs[camera.id],
+                        onClick = { onOpenCamera(camera.id) },
+                        onSettings = { onOpenSettings(camera.id) },
                     )
                 }
+
+                if (discovered.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Encontradas en la red local",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+                        )
+                    }
+                    items(discovered, key = { it.identityKey }) { beacon ->
+                        DiscoveredCameraCard(
+                            beacon,
+                            otherSubnet = deviceSubnet.isNotBlank() && !beacon.hostIp.startsWith("$deviceSubnet."),
+                            onAdd = { onAddDiscovered(beacon) },
+                        )
+                    }
+                }
+                item { Spacer(Modifier.padding(bottom = 24.dp)) }
             }
-            item { Spacer(Modifier.padding(bottom = 24.dp)) }
         }
     }
 }
@@ -325,7 +369,7 @@ private fun SavedCameraCard(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onSettings) {
+            IconButton(onClick = onSettings, modifier = Modifier.tvFocusRing(CircleShape)) {
                 Icon(Icons.Default.Settings, contentDescription = "Ajustes", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

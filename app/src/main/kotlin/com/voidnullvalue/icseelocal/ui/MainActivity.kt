@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
 
     fun setPipEligible(eligible: Boolean) {
         pipEligible = eligible
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (!tvDevice && Build.VERSION.SDK_INT >= 26) {
             try {
                 setPictureInPictureParams(buildPipParams())
             } catch (_: IllegalStateException) {
@@ -56,8 +56,12 @@ class MainActivity : ComponentActivity() {
             .build()
     }
 
+    /** TV/TV Box: no PiP — the floating window cannot get remote focus from the
+     *  launcher there, so the user gets trapped with no way back to full screen. */
+    private val tvDevice by lazy { com.voidnullvalue.icseelocal.ui.components.isTelevision(this) }
+
     fun enterPipIfEligible(): Boolean {
-        if (!pipEligible || Build.VERSION.SDK_INT < 26) return false
+        if (tvDevice || !pipEligible || Build.VERSION.SDK_INT < 26) return false
         return try {
             enterPictureInPictureMode(buildPipParams())
         } catch (_: IllegalStateException) {
