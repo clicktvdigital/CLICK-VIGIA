@@ -1289,15 +1289,22 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 else 0L
                 val keepLigero = dvrLigeroChosenAtMs != 0L &&
                     android.os.SystemClock.elapsedRealtime() - dvrLigeroChosenAtMs < DVR_LIGERO_KEEP_MS
+                dvrAutoFhdPending = !keepLigero
+                dvrAutoFhdInProgress = false
+                dvrLigeroFallbackDone = false
                 _state.value = _state.value.copy(
                     dvrSelectedTime = exactTime,
                     dvrSelectedClip = clip,
                     dvrPlaybackOpen = true,
-                    dvrPlaybackStatus = if (keepLigero) "Abriendo modo ligero…" else "Abriendo en Full HD…",
+                    dvrPlaybackStatus = if (keepLigero) "Abriendo modo ligero…" else "Abriendo grabación…",
                     dvrPlaybackPositionMs = offsetMs,
                     dvrPlaybackDurationMs = clipDurationMs,
                     dvrPlaybackAspectRatio = 16f / 9f,
-                    dvrPlaybackStreamType = if (keepLigero) 1 else 0,
+                    // Measured on the TV (V5 firmware): opening a clip directly in the main
+                    // (FHD) stream often delivers no video within 8 s, while Ligero starts at
+                    // once and a switch to FHD *during* playback works. So every clip starts in
+                    // Ligero and moves to Full HD by itself once frames are flowing.
+                    dvrPlaybackStreamType = 1,
                     playUri = null,
                     playBuffering = false,
                     playProgressBytes = 0,
@@ -1406,13 +1413,35 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     } else _state.value.dvrPlaybackAspectRatio,
                 )
 
-                // V19 starts card playback in the lighter secondary stream.
-                // Never jump to FHD automatically: the user can request the original
-                // main stream manually, avoiding a heavy decoder/network switch.
-                if (playback is SdPlaybackState.Error && _state.value.dvrPlaybackStreamType == 1) {
+                val type = _state.value.dvrPlaybackStreamType
+                // Automatic Full HD: once Ligero is really rendering, switch to FHD at the
+                // same second (one restart). Skipped when the user picked Ligero recently.
+                if (playback is SdPlaybackState.Playing && type == 1 && dvrAutoFhdPending &&
+                    playback.framesRendered >= DVR_AUTO_FHD_MIN_FRAMES
+                ) {
+                    dvrAutoFhdPending = false
+                    dvrAutoFhdInProgress = true
+                    _state.value = _state.value.copy(
+                        dvrPlaybackStreamType = 0,
+                        dvrPlaybackStatus = "Pasando a Full HD…",
+                    )
+                    seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
+                } else if (playback is SdPlaybackState.Playing && type == 0) {
+                    dvrAutoFhdInProgress = false
+                } else if (playback is SdPlaybackState.Error && type == 0 && dvrAutoFhdInProgress) {
+                    // FHD did not answer for this clip: stay in Ligero instead of a black screen.
+                    dvrAutoFhdInProgress = false
+                    _state.value = _state.value.copy(
+                        dvrPlaybackStreamType = 1,
+                        dvrPlaybackStatus = "Full HD no respondió en esta grabación · sigue en modo ligero",
+                    )
+                    seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
+                } else if (playback is SdPlaybackState.Error && type == 1 && !dvrLigeroFallbackDone) {
                     // Ligero is not recorded for every clip: fall back to Full HD at once
                     // (same position) instead of leaving the player stuck on an error.
                     dvrLigeroChosenAtMs = 0L
+                    dvrLigeroFallbackDone = true
+                    dvrAutoFhdPending = false
                     _state.value = _state.value.copy(
                         dvrPlaybackStreamType = 0,
                         dvrPlaybackStatus = "Modo ligero no disponible en esta grabación · cambiando a Full HD…",
@@ -1442,6 +1471,8 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val normalized = if (streamType == 1) 1 else 0
         if (_state.value.dvrPlaybackStreamType == normalized) return
         dvrLigeroChosenAtMs = if (normalized == 1) android.os.SystemClock.elapsedRealtime() else 0L
+        dvrAutoFhdPending = false
+        dvrAutoFhdInProgress = false
         _state.value = _state.value.copy(
             dvrPlaybackStreamType = normalized,
             dvrPlaybackStatus = if (normalized == 0) "Cambiando a Full HD…" else "Cambiando a modo ligero…",
@@ -1456,6 +1487,12 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     /** When the user last chose Ligero for SD playback (0 = Full HD). Ligero is kept
      *  for new clips only within [DVR_LIGERO_KEEP_MS]; after that they open in Full HD. */
     private var dvrLigeroChosenAtMs = 0L
+    /** This clip should still move from Ligero to Full HD by itself. */
+    private var dvrAutoFhdPending = false
+    /** An automatic Ligero → Full HD switch is in flight (undo it if FHD fails). */
+    private var dvrAutoFhdInProgress = false
+    /** Ligero already failed once for this clip and fell back to Full HD (no loops). */
+    private var dvrLigeroFallbackDone = false
 
     /** Retry the selected DVR event without closing the screen/surface. */
     fun retryDirectDvrPlayback() {
@@ -2290,3 +2327,6 @@ internal fun dvrSpeedLabel(speed: Float): String =
 
 /** Ligero chosen by the user for SD playback is kept for new clips this long, then Full HD again. */
 private const val DVR_LIGERO_KEEP_MS = 180_000L
+
+/** Frames Ligero must render before the automatic switch to Full HD (~1-2 s of video). */
+private const val DVR_AUTO_FHD_MIN_FRAMES = 25L

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.PaddingValues
 import com.voidnullvalue.icseelocal.ui.components.tvFocusRing
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxSize
@@ -173,14 +174,14 @@ fun PlaybackBrowserScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        IconButton(onClick = viewModel::previousRecordingDay) {
+                        IconButton(onClick = viewModel::previousRecordingDay, modifier = Modifier.tvFocusRing(CircleShape)) {
                             Icon(Icons.Default.West, "Día anterior")
                         }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(recordingDayLabelLong(selectedDay), fontWeight = FontWeight.SemiBold)
                             Text(selectedDay, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = viewModel::nextRecordingDay, enabled = canGoNext) {
+                        IconButton(onClick = viewModel::nextRecordingDay, enabled = canGoNext, modifier = Modifier.tvFocusRing(CircleShape)) {
                             Icon(Icons.Default.East, "Día siguiente")
                         }
                         OutlinedButton(onClick = viewModel::todayRecordingDay) { Text("Hoy") }
