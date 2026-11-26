@@ -1712,6 +1712,8 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     fun openEventPhoto(clip: RecordedFile) {
         if (!clip.hasActivity) return
         photoEventJob?.cancel()
+        // The small list thumbnail is only a placeholder: event photos are always shown and
+        // saved as the Full HD frame of the main recording, extracted right away.
         val cached = clip.thumbPath?.takeIf { File(it).length() > 0L }
         _state.value = _state.value.copy(
             photoEventClip = clip,
@@ -1719,34 +1721,10 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             photoFullPath = null,
             photoSavedUri = null,
             photoResolution = null,
-            photoBusy = cached == null,
+            photoBusy = false,
             photoError = null,
         )
-        if (cached != null) return
-        val cameraId = camera?.id ?: return
-        thumbPrefetchJob?.cancel()
-        photoEventJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
-            if (_state.value.dvrPlaybackOpen || _state.value.playBuffering || _state.value.downloadingClip != null) {
-                _state.value = _state.value.copy(
-                    photoBusy = false,
-                    photoError = "Cierra el reproductor o espera la descarga para cargar la vista previa.",
-                )
-                return@launch
-            }
-            runCatching { cacheThumbFor(clip, cameraId) }
-                .onFailure {
-                    if (_state.value.photoEventClip?.fileName == clip.fileName)
-                        _state.value = _state.value.copy(photoError = it.message ?: "No se pudo cargar la foto previa.")
-                }
-            if (_state.value.photoEventClip?.fileName != clip.fileName) return@launch
-            val cachedPath = recordingIndex.thumbFile(cameraId, clip.beginTime)
-                .takeIf { it.exists() && it.length() > 0L }?.absolutePath
-            _state.value = _state.value.copy(
-                photoPreviewPath = cachedPath,
-                photoBusy = false,
-                photoError = if (cachedPath == null) "La cámara no ofreció miniatura; prueba preparar el fotograma del video principal." else null,
-            )
-        }
+        prepareEventPhoto()
     }
 
     /**

@@ -641,14 +641,29 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
         val name = _camera.value?.displayName ?: "camera"
         val cameraId = _camera.value?.id
+        if (snapshotInProgress) return
+        snapshotInProgress = true
         viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
+          try {
+            // Photos are always taken from the Full HD (main) stream: in Ligero, switch to
+            // Full HD just for the shot and go back to Ligero right after.
+            val backToLigero = !rtspPlayer.mainStream.value
+            var fullHd = !backToLigero
+            if (backToLigero) {
+                _statusToast.value = "Foto en Full HD…"
+                fullHd = switchLiveStreamForPhoto(main = true)
+            }
             val capture = SnapshotCapture(getApplication())
             val surface = findSurfaceView(view)
+            val video = rtspPlayer.exoPlayer.videoSize
             val rememberThumb: (android.graphics.Bitmap) -> Unit = { bmp ->
                 if (cameraId != null) cameraThumbs.saveJpeg(cameraId, bmp)
             }
             val result = if (surface != null) {
-                capture.captureFromSurfaceView(surface, name, onFrame = rememberThumb)
+                capture.captureFromSurfaceView(
+                    surface, name, onFrame = rememberThumb,
+                    nativeWidth = video.width, nativeHeight = video.height,
+                )
             } else {
                 // TextureView path: grab bitmap directly
                 val texture = findTextureView(view)
@@ -660,11 +675,55 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             capture.release()
+            if (backToLigero) switchLiveStreamForPhoto(main = false)
             _statusToast.value = when (result) {
-                is SnapshotResult.Success -> "Captura guardada"
+                is SnapshotResult.Success ->
+                    if (fullHd) "Foto guardada en Full HD (${video.width}×${video.height})"
+                    else "Foto guardada (Full HD no respondió; tomada en Ligero)"
                 is SnapshotResult.Failure -> "Falló la captura: ${result.reason}"
             }
+          } finally {
+            snapshotInProgress = false
+          }
         }
+    }
+
+    private var snapshotInProgress = false
+
+    /**
+     * Restarts live video on the main (Full HD) or sub (Ligero) stream WITHOUT changing the
+     * camera's saved setting. For main, waits until a Full HD frame is really on screen
+     * (bigger picture than Ligero, playing) and returns whether that happened in time.
+     */
+    @UnstableApi
+    private suspend fun switchLiveStreamForPhoto(main: Boolean): Boolean {
+        val cam = _camera.value ?: return false
+        val before = rtspPlayer.exoPlayer.videoSize.height
+        val credentials = store.credentialsFor(cam.id) ?: CameraCredentials("", "")
+        rtspPlayer.start(
+            host = cam.host,
+            port = cam.rtspPort,
+            username = credentials.username,
+            password = credentials.password,
+            channel = cam.channel + 1,
+            mainStream = main,
+            preferFactoryRtspAccount = cam.rtspFallbackEnabled,
+            tryGenericPaths = cam.genericRtspPaths,
+        )
+        if (!main) return true
+        val ready = kotlinx.coroutines.withTimeoutOrNull(PHOTO_FHD_WAIT_MS) {
+            delay(300)
+            while (true) {
+                val h = rtspPlayer.exoPlayer.videoSize.height
+                if (rtspPlayer.state.value is com.voidnullvalue.icseelocal.video.RtspPlayerState.Live &&
+                    rtspPlayer.exoPlayer.isPlaying && h > 0 && (h > before || h >= 1080)
+                ) break
+                delay(150)
+            }
+            delay(700) // let a few Full HD frames reach the Surface
+            true
+        }
+        return ready == true
     }
 
     @UnstableApi
@@ -794,6 +853,9 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
         /** Ligero (SD) returns to Full HD by itself after this much stable live video. */
         const val AUTO_FHD_AFTER_MS = 180_000L
+
+        /** Longest wait for the Full HD stream when a photo is taken in Ligero. */
+        private const val PHOTO_FHD_WAIT_MS = 10_000L
 
         /**
          * Dance easter-egg media: the Funkytown video on the Internet Archive, a

@@ -789,7 +789,7 @@ internal fun EventPhotoPreviewDialog(
                 else Text("Sin vista previa", color = Color.White)
             }
             Text(
-                resolution ?: "Vista previa del evento · Calidad por comprobar",
+                resolution ?: (if (busy) "Preparando la foto en Full HD…" else "Vista previa del evento"),
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { showOriginInfo = !showOriginInfo }) {
@@ -797,8 +797,8 @@ internal fun EventPhotoPreviewDialog(
             }
             if (showOriginInfo) {
                 Text(
-                    "La vista previa procede de la grabación. Al pulsar Preparar foto extraemos " +
-                        "un fotograma del video principal y medimos su resolución; no se amplía artificialmente. " +
+                    "La foto es un fotograma del video principal (Full HD) de la grabación, extraído al abrirla; " +
+                        "se mide su resolución y no se amplía artificialmente. " +
                         "La descarga de fotografías de alarma independientes de esta cámara aún no está confirmada.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
@@ -810,7 +810,7 @@ internal fun EventPhotoPreviewDialog(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (fullPath == null) {
                     Button(onClick = onPrepare, enabled = !busy, modifier = Modifier.weight(1f)) {
-                        Text("Preparar foto del video")
+                        Text("Reintentar foto Full HD")
                     }
                 } else {
                     Button(onClick = onSave, enabled = !busy && savedUri == null, modifier = Modifier.weight(1f)) {

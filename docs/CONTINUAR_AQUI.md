@@ -223,6 +223,10 @@ Pendiente:
   Grabaciones tienen «↻ Recargar»; un fallo de Full HD vuelve solo a Ligero (una vez por clip).
 - Calendario: una sola lista con scroll; el reproductor DVR va en la misma ventana (dentro de un
   Dialog el SurfaceView quedaba negro); velocidades 0,5x/1x/2x/4x y Full HD/Ligero.
+- Fotos siempre en Full HD: en vivo, si está en Ligero, `takeSnapshot` pasa un momento al stream
+  principal (sin cambiar el ajuste guardado), copia el fotograma a la resolución del vídeo
+  (`SnapshotCapture` agranda la Surface solo durante la copia) y vuelve a Ligero. Fotos de eventos
+  (Calendario/Grabaciones): al abrirlas se extrae el fotograma del vídeo principal, sin botón previo.
 - Web: `docs/index.html` con Open Graph, banner y botones para compartir; imágenes en `docs/branding/`.
 
 ### Pendiente
