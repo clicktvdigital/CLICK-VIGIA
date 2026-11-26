@@ -268,7 +268,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         liveSuspendedForDvr = false
         if (!inFocus) return
         val found = _camera.value ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val credentials = try {
                 store.credentialsFor(found.id) ?: CameraCredentials("", "")
             } catch (_: Exception) {
@@ -306,7 +306,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         // Compare with what the player is REALLY playing (it may have fallen back to SD
         // on its own); only skip when both the saved setting and the live stream match.
         if (found.streamType == type && rtspPlayer.mainStream.value == wantMain) return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val updated = found.copy(streamType = type)
             val creds = store.credentialsFor(found.id)
             if (found.streamType != type) store.save(updated, creds)
@@ -340,7 +340,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         cruiseJob?.cancel()
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             // Preferred V19 path: program Uart.PTZTour and let the camera execute
             // StartTour itself. If this config does not exist (Ret 607 is common),
             // fall back to the existing app-driven preset cycle.
@@ -391,7 +391,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         cruiseJob?.cancel()
         _cruiseActive.value = true
         _statusToast.value = "Firmware sin recorrido persistente · modo local: ${presets.joinToString(" → ")} · cada ${_cruiseIntervalSeconds.value}s"
-        cruiseJob = viewModelScope.launch {
+        cruiseJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             var index = 0
             while (isActive && _cruiseActive.value) {
                 val controller = ptzController ?: break
@@ -434,7 +434,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val config = DvripConfigChannel(transport, channel, sid, getApplication())
             val param = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
             val paramEx = (config.getConfig("Camera.ParamEx") as? ConfigResult.Success)?.value
@@ -485,7 +485,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         doubleLightBusy = true
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 val config = DvripConfigChannel(transport, channel, sid, getApplication())
                 val info = (config.getInfo("SystemInfo") as? ConfigResult.Success)?.value as? JsonObject
@@ -548,7 +548,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val config = DvripConfigChannel(transport, channel, sid, getApplication())
             val whiteLight = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
             val result = CameraLighting.setDirectWhiteLightMode(whiteLight, workMode) ?: return@launch
@@ -579,7 +579,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 val config = DvripConfigChannel(transport, channel, sid, getApplication())
                 val white = (config.getConfig("Camera.WhiteLight") as? ConfigResult.Success)?.value
@@ -638,7 +638,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
         val name = _camera.value?.displayName ?: "camera"
         val cameraId = _camera.value?.id
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val capture = SnapshotCapture(getApplication())
             val surface = findSurfaceView(view)
             val rememberThumb: (android.graphics.Bitmap) -> Unit = { bmp ->
@@ -687,7 +687,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         recordOutFile = file
         _recording.value = true
         _recordElapsedMs.value = 0
-        recordTicker = viewModelScope.launch {
+        recordTicker = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             while (_recording.value) {
                 _recordElapsedMs.value = recorder.elapsedMs
                 kotlinx.coroutines.delay(250)
@@ -715,7 +715,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             _statusToast.value = "Grabación demasiado corta; no se pudo guardar"
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val name = "icsee_live_${System.currentTimeMillis()}.mp4"
             when (val saved = RecordedVideoStore.save(getApplication(), file, name)) {
                 is SavedVideo.Success -> _statusToast.value = "Guardado: ${saved.label}"
@@ -836,7 +836,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
     @UnstableApi
     fun load(cameraId: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 val found = store.cameras.first().firstOrNull { it.id == cameraId } ?: return@launch
 
@@ -892,7 +892,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         sessionManager = manager
         held = found
         sessionStateJob?.cancel()
-        sessionStateJob = viewModelScope.launch {
+        sessionStateJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             manager.state.collect { state ->
                 _connectionState.value = state
                 if (state is ConnectionState.Authenticated && !liveSuspendedForDvr) {
@@ -935,7 +935,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun startListThumbUpdates(cameraId: String) {
         if (listThumbJob?.isActive == true) return
-        listThumbJob = viewModelScope.launch {
+        listThumbJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             delay(1_500)
             while (isActive) {
                 val view = playerViewRef?.get()
@@ -1024,8 +1024,8 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         val seq = sessionManager?.sessionSequence ?: return
         ptzController = PtzController(channel, state.sessionId, viewModelScope, found.channel)
         videoController = VideoStreamController(found.host, found.dvripPort, state.sessionId, found.channel, sessionSequence = seq).also { controller ->
-            viewModelScope.launch { controller.start(viewModelScope) }
-            videoStatsJob = viewModelScope.launch { controller.stats.collect { _videoStats.value = it } }
+            viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) { controller.start(viewModelScope) }
+            videoStatsJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) { controller.stats.collect { _videoStats.value = it } }
         }
         android.util.Log.d("ICSEE_SEQ", "Before TalkController sequence=${seq.get()}")
         talkController = TalkController(found.host, found.dvripPort, state.sessionId, microphone, seq, channel)
@@ -1035,7 +1035,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun probeLighting(channel: com.voidnullvalue.icseelocal.session.DvripCommandChannel, transport: com.voidnullvalue.icseelocal.dvrip.DvripTransport, sid: UInt) {
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val config = DvripConfigChannel(transport, channel, sid, getApplication())
             val param = (config.getConfig("Camera.Param") as? ConfigResult.Success)?.value
             val paramEx = (config.getConfig("Camera.ParamEx") as? ConfigResult.Success)?.value
@@ -1070,7 +1070,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             _statusToast.value = "Conecta la cámara para ocultar el recuadro de detección."
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _statusToast.value = "Buscando ajuste de recuadro en la cámara…"
             val config = DvripConfigChannel(transport, channel, sid, getApplication())
             // Some variants use Detect.HumanDetection, others a different catalog.
@@ -1130,7 +1130,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             _statusToast.value = "La conexión ya está en curso. Espera sin volver a iniciar sesión."
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val credentials = store.credentialsFor(found.id) ?: CameraCredentials("", "")
             // Explicit user action -- reconnects even from a Failed state (unlike the
             // automatic acquire path), still gated by the shared per-camera rate limiter.
@@ -1151,7 +1151,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (diagnosticJob?.isActive == true) return
         _networkDiagnostic.value = "Comprobando DNS y puertos sin iniciar sesión…"
-        diagnosticJob = viewModelScope.launch {
+        diagnosticJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val budget = registry.loginBudget(cam.host, cam.dvripPort)
             val rows = withContext(Dispatchers.IO) {
                 val results = mutableListOf<String>()
@@ -1199,7 +1199,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun clearTemporaryThumbCache() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             // Never delete exported video, user captures, evidence or preset images.
             val now = System.currentTimeMillis()
             val cache = getApplication<android.app.Application>().cacheDir
@@ -1234,7 +1234,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         if (_autoSupportRunning.value || diagnosticJob?.isActive == true) return
-        autoSupportJob = viewModelScope.launch {
+        autoSupportJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _autoSupportRunning.value = true
             val report = mutableListOf<String>()
             fun show(step: String) {
@@ -1445,7 +1445,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
             _statusToast.value = "Posición $preset guardada sin miniatura"
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val path = capturePresetThumb(view, cameraId, preset)
             if (path != null) {
                 presetThumbs.put(cameraId, preset, path)
@@ -1546,7 +1546,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         val source = FileAudioSource(getApplication(), sourceUrl = DANCE_MEDIA_URL)
         val controller = TalkController(found.host, found.dvripPort, state.sessionId, source, seq, channel)
         danceAudioController = controller
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             runCatching { controller.start(viewModelScope, onError = { stopDance() }) }
         }
         danceChoreography = DanceChoreography(ptz).also { it.start(viewModelScope, source.beats) }
@@ -1570,7 +1570,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         }
         _talkError.value = null
         _talkFrames.value = 0
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 controller.start(
                     viewModelScope,
@@ -1618,7 +1618,7 @@ class LiveControlViewModel(application: Application) : AndroidViewModel(applicat
         // guards against re-acquiring a session we never released.
         if (!inFocus || held != null) return
         val found = _camera.value ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val credentials = try {
                 store.credentialsFor(found.id) ?: CameraCredentials("", "")
             } catch (e: Exception) {

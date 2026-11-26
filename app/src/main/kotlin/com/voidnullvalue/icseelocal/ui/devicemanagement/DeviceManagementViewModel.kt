@@ -308,7 +308,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun load(cameraId: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val found = store.cameras.first().firstOrNull { it.id == cameraId } ?: return@launch
 
             // Release any previously-held camera before acquiring the new one.
@@ -336,13 +336,13 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         sessionManager = manager
         held = found
         clockStatusJob?.cancel()
-        clockStatusJob = viewModelScope.launch {
+        clockStatusJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             manager.clockCoordinator.status.collect { clockStatus ->
                 _state.value = _state.value.copy(clockSyncStatus = clockStatus)
             }
         }
         stateJob?.cancel()
-        stateJob = viewModelScope.launch {
+        stateJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             manager.state.collect { connState ->
                 _state.value = _state.value.copy(connectionState = connState)
                 if (connState is ConnectionState.Authenticated) {
@@ -427,7 +427,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             _state.value = _state.value.copy(errorMessage = "Todavía sin conexión")
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, errorMessage = null)
             runCatching { action(channel) }
                 .onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "La solicitud falló") }
@@ -562,7 +562,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             is ConnectionState.Streaming -> current.sessionId
             else -> return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, errorMessage = null)
             runCatching { manager.clockCoordinator.readClock(transport, channel, sid) }
                 .onSuccess { value ->
@@ -687,7 +687,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, rebootRequested = false)
             runCatching {
                 val json = """{"Name":"OPMachine","OPMachine":{"Action":"Reboot"},"SessionID":"0x%08x"}""".format(sid.toLong())
@@ -724,7 +724,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     fun changePassword(newPassword: String) {
         val cam = camera ?: return
         val creds = credentials ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, passwordChangeInFlight = true)
             runCatching {
                 val result = ChangeRandomUserClient.changeUser(
@@ -782,7 +782,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val cam = camera ?: return
         val creds = credentials ?: return
         if (newUsername.isBlank() || newUsername == creds.username) return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true)
             runCatching {
                 val sidHex = "0x%08x".format(sid.toLong())
@@ -876,7 +876,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, formatRequested = false)
             runCatching {
                 val json = buildJsonObject {
@@ -928,7 +928,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
         val ch = camera?.channel ?: 0
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(recordingsQuerying = true, recordings = null, errorMessage = null)
             runCatching {
                 val storageJson = "{\"Name\":\"StorageInfo\",\"StorageInfo\":{},\"SessionID\":\"0x%08x\"}".format(sid.toLong())
@@ -1099,7 +1099,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             is ConnectionState.Streaming -> current.sessionId
             else -> return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, errorMessage = null, statusMessage = null)
             runCatching { manager.clockCoordinator.sync(transport, channel, sid, manual = true) }
                 .onSuccess { outcome ->
@@ -1167,7 +1167,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val ch = camera?.channel ?: 0
 
         recordingDayQueryJob?.cancel()
-        recordingDayQueryJob = viewModelScope.launch {
+        recordingDayQueryJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(
                 selectedRecordingDay = day,
                 recordingsQuerying = true,
@@ -1273,7 +1273,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         // exposing the next selection. This prevents an old Stop from killing a new Start.
         val generation = ++dvrPlaybackGeneration
         dvrPlaybackRestartJob?.cancel()
-        dvrPlaybackRestartJob = viewModelScope.launch {
+        dvrPlaybackRestartJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             dvrPlaybackSwitchMutex.withLock {
                 if (generation != dvrPlaybackGeneration) return@withLock
                 stopDirectDvrPlaybackLockedInternal(clearSurface = false)
@@ -1324,7 +1324,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     private fun scheduleDvrPlaybackRestart(surface: Surface) {
         val generation = ++dvrPlaybackGeneration
         dvrPlaybackRestartJob?.cancel()
-        dvrPlaybackRestartJob = viewModelScope.launch {
+        dvrPlaybackRestartJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             dvrPlaybackSwitchMutex.withLock {
                 if (generation == dvrPlaybackGeneration) {
                     startDirectDvrPlaybackLocked(surface, generation)
@@ -1379,7 +1379,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             java.time.Duration.between(clipBegin, selected).toMillis().coerceAtLeast(0L)
         else 0L
 
-        sdPlaybackStateJob = viewModelScope.launch {
+        sdPlaybackStateJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             controller.state.collect { playback ->
                 val text = when (playback) {
                     SdPlaybackState.Idle -> "Detenido"
@@ -1490,7 +1490,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         ++dvrPlaybackGeneration
         dvrPlaybackRestartJob?.cancel()
         dvrPlaybackRestartJob = null
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             dvrPlaybackSwitchMutex.withLock {
                 stopDirectDvrPlaybackLockedInternal(clearSurface = close)
                 _state.value = _state.value.copy(
@@ -1520,7 +1520,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     private fun prefetchThumbsForDay(day: String?) {
         if (day.isNullOrBlank()) return
         thumbPrefetchJob?.cancel()
-        thumbPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+        thumbPrefetchJob = viewModelScope.launch(Dispatchers.IO + com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val cameraId = camera?.id ?: return@launch
             val pending = _state.value.recordings.orEmpty()
                 .filter {
@@ -1665,7 +1665,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         if (cached != null) return
         val cameraId = camera?.id ?: return
         thumbPrefetchJob?.cancel()
-        photoEventJob = viewModelScope.launch {
+        photoEventJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             if (_state.value.dvrPlaybackOpen || _state.value.playBuffering || _state.value.downloadingClip != null) {
                 _state.value = _state.value.copy(
                     photoBusy = false,
@@ -1701,7 +1701,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         photoEventJob?.cancel()
         thumbPrefetchJob?.cancel()
         _state.value = _state.value.copy(photoBusy = true, photoError = null)
-        photoEventJob = viewModelScope.launch {
+        photoEventJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val app = getApplication<Application>()
             val output = File(app.cacheDir, "event_photo_${(camera?.id.orEmpty() + clip.beginTime).hashCode()}.jpg")
             runCatching {
@@ -1772,7 +1772,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val path = _state.value.photoFullPath ?: return
         if (_state.value.photoBusy) return
         _state.value = _state.value.copy(photoBusy = true, photoError = null)
-        photoEventJob = viewModelScope.launch {
+        photoEventJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val result = withContext(Dispatchers.IO) {
                 com.voidnullvalue.icseelocal.video.EventFramePhotoStore.saveJpeg(
                     getApplication(), File(path), camera?.displayName ?: "camara", clip.beginTime,
@@ -1890,7 +1890,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             playTitle = "$date $startTime–$endTime",
             playError = null,
         )
-        streamPlayJob = viewModelScope.launch {
+        streamPlayJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 dvrPlaybackRestartJob?.cancel()
                 dvrPlaybackRestartJob = null
@@ -1952,7 +1952,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             downloadingClip = "range", downloadProgressBytes = 0,
             errorMessage = null, statusMessage = null, savedVideoUri = null, savedVideoLabel = null,
         )
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 dvrPlaybackRestartJob?.cancel()
                 dvrPlaybackRestartJob = null
@@ -2128,7 +2128,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         }
         thumbPrefetchJob?.cancel()
         streamPlayJob?.cancel()
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(
                 downloadingClip = clip.fileName, downloadProgressBytes = 0,
                 errorMessage = null, statusMessage = null, savedVideoUri = null, savedVideoLabel = null,
@@ -2241,7 +2241,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(accountsQuerying = true, errorMessage = null)
             runCatching {
                 val sidHex = "0x%08x".format(sid.toLong())
