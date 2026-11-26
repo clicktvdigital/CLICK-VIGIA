@@ -164,7 +164,7 @@ fun CameraStreamPlayer(
                             // BACK with the bar open closes only the bar (the arrows return to
                             // the video); a second BACK leaves full screen as before.
                             if (chromeVisible && ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
-                                if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) chromeVisible = false
+                                if (ev.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP) chromeVisible = false
                                 true
                             } else {
                                 false
