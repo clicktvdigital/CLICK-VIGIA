@@ -71,8 +71,8 @@ class ScreenLinkReceiver(
             setPort(port)
         }
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(info: NsdServiceInfo) = Log.i(TAG, "Announced ${info.serviceName}:$port")
-            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) = Log.w(TAG, "NSD register failed $code")
+            override fun onServiceRegistered(info: NsdServiceInfo) { Log.i(TAG, "Announced ${info.serviceName}:$port") }
+            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) { Log.w(TAG, "NSD register failed $code") }
             override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
             override fun onUnregistrationFailed(info: NsdServiceInfo, code: Int) = Unit
         }
