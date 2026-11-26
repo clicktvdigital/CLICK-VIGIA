@@ -202,3 +202,4 @@ Pendiente:
 - Release manual (`release.yml`): 4 perfiles firmados, verificación de certificado único, SHA256SUMS,
   Release `v<versionName>` con assets (Obtainium). Los assets de Release no usan la cuota de artefactos.
 - Página de descargas `docs/index.html` (GitHub Pages desde `main` /docs): lee el último Release por API.
+- Test DvripConfigChannelTest: el SET-ack sin eco es Success (cambio intencional de 94c8d73); el servidor de prueba ya no se cuelga (soTimeout + finally).

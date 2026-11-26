@@ -259,7 +259,7 @@ sin romper las existentes.
 | Herramienta | Uso en el proyecto |
 |---|---|
 | Android SDK 36, Gradle 9 / AGP 9, Kotlin 2.4, Jetpack Compose, Media3 | Compilación, interfaz y reproducción RTSP. |
-| GitHub Actions | CI (APK debug, 4 perfiles firmados, pruebas unitarias) y Release manual con assets y SHA-256. |
+| GitHub Actions | CI (APK debug, 4 perfiles firmados, pruebas unitarias con límite de tiempo) y Release manual con assets y SHA-256. |
 | GitHub Pages | Página de descargas en `docs/`. |
 | ADB | Instalación encima (`-r -d`) y verificación en celular, Android TV y TV Box; pruebas de red de solo lectura. |
 | `graphify` | Grafo de conocimiento del código (módulos, dependencias, comunidades) para el sondeo y el análisis de impacto. Salida local en `graphify-out/`, fuera de git. |
