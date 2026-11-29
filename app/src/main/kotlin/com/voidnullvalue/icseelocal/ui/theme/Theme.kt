@@ -179,7 +179,7 @@ val LocalStatusColors = staticCompositionLocalOf { StatusColorTokens() }
 /** Shared motion specs for overlays, grid focus, and chrome fades. */
 object IcseeMotion {
     val overlayEnter = tween<Float>(durationMillis = 180)
-    val overlayExit = tween<Float>(durationMillis = 220)
+    val overlayExit = tween<Float>(durationMillis = 150)
     val chromeSpring = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
     val layoutSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
     const val CONTROLS_AUTO_HIDE_MS = 3_200L

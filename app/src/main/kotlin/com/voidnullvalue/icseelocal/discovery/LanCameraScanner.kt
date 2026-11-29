@@ -135,7 +135,23 @@ class LanCameraScanner(
      * VPN endpoints that accept every port are filtered out that way.
      */
     internal fun isV380(ip: String, port: Int): Boolean =
-        tcpOpen(ip, port) && !tcpOpen(ip, CATCH_ALL_PROBE_PORT)
+        tcpOpenTolerant(ip, port) && !tcpOpen(ip, CATCH_ALL_PROBE_PORT)
+
+    /**
+     * V380 cameras often sit behind a Wi-Fi repeater (extra hop, latency spikes of
+     * ~300 ms, a few % loss). Give 8800 a longer timeout and one retry so a single
+     * lost SYN does not hide the camera; the catch-all guard keeps the fast timeout.
+     */
+    private fun tcpOpenTolerant(ip: String, port: Int): Boolean {
+        val timeout = maxOf(connectTimeoutMs, V380_CONNECT_TIMEOUT_MS)
+        repeat(V380_CONNECT_ATTEMPTS) {
+            val ok = runCatching {
+                Socket().use { it.connect(InetSocketAddress(ip, port), timeout); true }
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
+    }
 
     private fun tcpOpen(ip: String, port: Int): Boolean = runCatching {
         Socket().use { it.connect(InetSocketAddress(ip, port), connectTimeoutMs); true }
@@ -225,6 +241,8 @@ class LanCameraScanner(
 
         private const val SCAN_CONCURRENCY = 48
         private const val CONNECT_TIMEOUT_MS = 700
+        private const val V380_CONNECT_TIMEOUT_MS = 1_500
+        private const val V380_CONNECT_ATTEMPTS = 2
         private const val READ_TIMEOUT_MS = 1500
         private const val MAX_REPLY_BYTES = 2048
         private const val WSD_ADDRESS = "239.255.255.250"

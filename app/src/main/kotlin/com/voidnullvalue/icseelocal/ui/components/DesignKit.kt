@@ -226,7 +226,7 @@ fun GradientButton(
 ) {
     Box(
         modifier
-            .tvFocusRing(MaterialTheme.shapes.medium)
+            .tvFocusRing(MaterialTheme.shapes.medium, ring = if (enabled && !busy) Color.White else NeonFocus)
             .clip(MaterialTheme.shapes.medium)
             .then(if (enabled && !busy) Modifier.background(BrandGradient) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest))
             .clickable(enabled = enabled && !busy, onClick = onClick)

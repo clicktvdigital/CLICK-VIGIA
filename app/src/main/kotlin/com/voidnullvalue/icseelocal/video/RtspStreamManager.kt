@@ -278,8 +278,51 @@ class RtspStreamManager(context: Context) {
     private var reconnectRunnable: Runnable? = null
     private var pendingSurfaceAttempt: Attempt? = null
 
+    /**
+     * Frozen-picture watchdog. Some TV SoCs (MStar/Amlogic hardware decoders) keep the
+     * RTSP socket busy — the app shows traffic and the player stays READY — while the
+     * decoder stops delivering frames, so the image (and the camera's burned-in clock)
+     * freezes. If no new frame is rendered for [FREEZE_TIMEOUT_MS] while live, restart
+     * the session; on TV, a second freeze on the main stream within 2 min drops to the
+     * low-latency sub-stream.
+     */
+    private var lastRenderedFrames = -1
+    private var lastFrameProgressAt = 0L
+    private val freezeTimes = ArrayDeque<Long>()
+    private val frameWatchdog = object : Runnable {
+        override fun run() {
+            if (released) return
+            val now = SystemClock.elapsedRealtime()
+            val counters = exoPlayer.videoDecoderCounters
+            val rendered = counters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: -1
+            val live = _state.value is RtspPlayerState.Live && exoPlayer.isPlaying
+            if (!live || rendered < 0 || rendered != lastRenderedFrames) {
+                lastRenderedFrames = rendered
+                lastFrameProgressAt = now
+            } else if (now - lastFrameProgressAt >= FREEZE_TIMEOUT_MS) {
+                lastFrameProgressAt = now
+                onVideoFrozen(now)
+            }
+            mainHandler.postDelayed(this, 1_000L)
+        }
+    }
+
+    private fun onVideoFrozen(now: Long) {
+        freezeTimes.addLast(now)
+        while (freezeTimes.isNotEmpty() && now - freezeTimes.first() > 120_000L) freezeTimes.removeFirst()
+        if (BuildConfig.PROFILE_TV && _mainStream.value && freezeTimes.size >= 2) {
+            freezeTimes.clear()
+            Log.w("CLICK_VIGIA_TV", "Video frozen twice on main stream; switching to sub-stream")
+            setMainStream(false)
+        } else {
+            Log.w("CLICK_VIGIA_TV", "No new video frame for ${FREEZE_TIMEOUT_MS} ms while live; restarting RTSP")
+            reconnect()
+        }
+    }
+
     init {
         mainHandler.postDelayed(appTrafficPoller, 1_000L)
+        mainHandler.postDelayed(frameWatchdog, 2_000L)
     }
 
     fun setMuted(mute: Boolean) {
@@ -421,6 +464,9 @@ class RtspStreamManager(context: Context) {
             return
         }
         pendingSurfaceAttempt = null
+        // Report the stream ACTUALLY being tried: the cascade may fall back from HD to
+        // SD, and the UI's resolution toggle must start from the real state.
+        _mainStream.value = attempt.mainStream
         val mediaSource = RtspMediaSource.Factory()
             .setForceUseRtpTcp(attempt.forceTcp)
             .setTimeoutMs(TCP_FALLBACK_TIMEOUT_MS)
@@ -525,6 +571,7 @@ class RtspStreamManager(context: Context) {
     fun release() {
         released = true
         mainHandler.removeCallbacks(appTrafficPoller)
+        mainHandler.removeCallbacks(frameWatchdog)
         cancelReconnect()
         pendingSurfaceAttempt = null
         session = null
@@ -598,6 +645,7 @@ class RtspStreamManager(context: Context) {
         private const val MAX_BACKOFF_MS = 30_000L
         private const val JITTER_MS = 750L
         private const val MAX_RECONNECT_ATTEMPTS = 12
+        private const val FREEZE_TIMEOUT_MS = 6_000L
     }
 }
 
