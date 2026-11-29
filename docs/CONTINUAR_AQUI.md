@@ -229,6 +229,10 @@ Pendiente:
   (Calendario/Grabaciones): al abrirlas se extrae el fotograma del vídeo principal, sin botón previo.
 - TV: en Grabaciones/Calendario ▶ pasa de Videos a Fotos de eventos y ◀ regresa (desde la pestaña o desde el borde de la lista), sin pulsar OK.
 - Web: `docs/index.html` con Open Graph, banner y botones para compartir; imágenes en `docs/branding/`.
+  Incluye la sección "Novedades de la versión 1.1.16-es.1" (pendiente de validar en dispositivo).
+- Despliegue de la landing: `.github/workflows/pages.yml`, solo manual (`workflow_dispatch`). Publica
+  únicamente `index.html`, `logo.svg` y `branding/`, nunca `docs/` completo, y aborta si hay IPs privadas.
+  Requiere Pages habilitado en `clicktvdigital/CLICK-VIGIA`.
 
 ### Pendiente
 - Vídeo V380 (protocolo cerrado) y fallo esporádico de Media3 RTSP ante una petición mal formada de la cámara.

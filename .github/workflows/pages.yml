@@ -1,0 +1,57 @@
+name: Landing CLICK VIGÍA (Pages)
+
+# Publica SOLO la landing de descargas en GitHub Pages.
+# Manual: Actions → Landing CLICK VIGÍA (Pages) → Run workflow.
+# Solo sube index.html, logo.svg y branding/. Nunca publica docs/ completo
+# (contiene notas internas de continuidad).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: click-vigia-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'clicktvdigital/CLICK-VIGIA'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v7
+
+      - name: Preparar sitio publico
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf _site && mkdir -p _site
+          cp docs/index.html docs/logo.svg _site/
+          cp -r docs/branding _site/branding
+          touch _site/.nojekyll
+          # Salvaguarda: ningun archivo publicado puede contener IPs privadas reales.
+          if grep -rInE "192\.168\.(100|1)\.[0-9]+:5555|192\.168\.100\.[0-9]+" _site; then
+            echo "Se encontro una IP privada en la landing; no se publica." >&2
+            exit 1
+          fi
+          find _site -maxdepth 2 -type f | sort
+
+      - name: Subir artefacto de Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
