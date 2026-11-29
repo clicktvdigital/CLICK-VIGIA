@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
 
     fun setPipEligible(eligible: Boolean) {
         pipEligible = eligible
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (!tvDevice && Build.VERSION.SDK_INT >= 26) {
             try {
                 setPictureInPictureParams(buildPipParams())
             } catch (_: IllegalStateException) {
@@ -56,8 +56,12 @@ class MainActivity : ComponentActivity() {
             .build()
     }
 
+    /** TV/TV Box: no PiP — the floating window cannot get remote focus from the
+     *  launcher there, so the user gets trapped with no way back to full screen. */
+    private val tvDevice by lazy { com.voidnullvalue.icseelocal.ui.components.isTelevision(this) }
+
     fun enterPipIfEligible(): Boolean {
-        if (!pipEligible || Build.VERSION.SDK_INT < 26) return false
+        if (tvDevice || !pipEligible || Build.VERSION.SDK_INT < 26) return false
         return try {
             enterPictureInPictureMode(buildPipParams())
         } catch (_: IllegalStateException) {
@@ -113,6 +117,35 @@ class MainActivity : ComponentActivity() {
                         liveControlViewModel.leaveFocus()
                     }
                 }
+                // TV: receive "Enviar a pantalla" from a phone while the app is in the foreground.
+                val linkContext = androidx.compose.ui.platform.LocalContext.current
+                val isTv = androidx.compose.runtime.remember {
+                    com.voidnullvalue.icseelocal.ui.components.isTelevision(linkContext)
+                }
+                if (isTv) {
+                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    val cameraStore = androidx.compose.runtime.remember {
+                        com.voidnullvalue.icseelocal.storage.CameraStore(linkContext.applicationContext)
+                    }
+                    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                        val receiver = com.voidnullvalue.icseelocal.screenlink.ScreenLinkReceiver(linkContext) { msg ->
+                            com.voidnullvalue.icseelocal.screenlink.handleScreenLink(msg, nav, liveControlViewModel, cameraStore)
+                        }
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            when (event) {
+                                androidx.lifecycle.Lifecycle.Event.ON_START -> receiver.start()
+                                androidx.lifecycle.Lifecycle.Event.ON_STOP -> receiver.stop()
+                                else -> Unit
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose {
+                            lifecycleOwner.lifecycle.removeObserver(observer)
+                            receiver.stop()
+                        }
+                    }
+                }
+
                 LaunchedEffect(deviceManagementFamilyCameraId) {
                     if (deviceManagementFamilyCameraId != null) {
                         deviceManagementViewModel.enterFocus(deviceManagementFamilyCameraId)

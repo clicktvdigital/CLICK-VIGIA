@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,6 +81,11 @@ fun RowScope.PtzPadButton(
                 true
             }
             .focusable()
+            .graphicsLayer {
+                val s = if (pressed) 0.94f else 1f
+                scaleX = s
+                scaleY = s
+            }
             .clip(CircleShape)
             .background(bg)
             .pointerInput(Unit) {
