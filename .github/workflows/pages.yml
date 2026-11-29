@@ -6,6 +6,9 @@ name: Landing CLICK VIGÍA (Pages)
 # (contiene notas internas de continuidad).
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - wip/compilacion-23-clickvigia
 
 permissions:
   contents: read
