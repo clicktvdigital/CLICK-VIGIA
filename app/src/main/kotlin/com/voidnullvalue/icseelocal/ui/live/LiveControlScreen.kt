@@ -939,15 +939,19 @@ fun LiveControlScreen(
                     }
                     val dvrMaxMs = dmState.dvrPlaybackDurationMs.coerceAtLeast(1L)
 
-                    AnimatedVisibility(
-                        visible = dvrBarShown,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        enter = fadeIn(tween(200)),
-                        exit = fadeOut(tween(350)),
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
                     ) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = dvrBarShown,
+                            enter = fadeIn(tween(200)),
+                            exit = fadeOut(tween(350)),
+                        ) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
                                 // Any touch on the bar (chips, slider, empty space) restarts the countdown.
                                 .pointerInput(Unit) {
                                     awaitPointerEventScope {
