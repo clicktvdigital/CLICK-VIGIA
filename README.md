@@ -41,6 +41,9 @@ Funciona en **celulares, tablets, Android TV y TV Box**.
 - [Los 4 perfiles de APK](#los-4-perfiles-de-apk)
 - [Uso en el celular](#uso-en-el-celular)
 - [Uso en Android TV y TV Box](#uso-en-android-tv-y-tv-box)
+- [Enviar a pantalla (celular → TV)](#enviar-a-pantalla-celular--tv)
+- [Novedades 1.1.16-es.1](#novedades-1116-es1)
+- [Herramientas y skills usados](#herramientas-y-skills-usados)
 - [Privacidad y seguridad](#privacidad-y-seguridad)
 - [Compilación](#compilación)
 - [Arquitectura](#arquitectura)
@@ -49,8 +52,11 @@ Funciona en **celulares, tablets, Android TV y TV Box**.
 
 ## Descarga, instalación y Obtainium
 
-- **Página de descargas:** `docs/index.html` (GitHub Pages, carpeta `/docs` de `main`): logo, botones
-  a los 4 APK del último Release y sus SHA-256, leídos de la API de GitHub.
+- **Página de descargas:** `docs/index.html` (GitHub Pages, carpeta `/docs` de `main`,
+  `https://clicktvdigital.github.io/CLICK-VIGIA/`): banner panorámico, botones a los 4 APK del último
+  Release con sus SHA-256 (API de GitHub), botones para compartir (WhatsApp, Facebook, Telegram, X,
+  LinkedIn, copiar enlace) y metadatos Open Graph/Twitter con `docs/branding/click-vigia-og.jpg`, para
+  que el enlace muestre imagen y descripción al enviarlo por redes.
 - **Release:** cada versión `v<versionName>` (por ejemplo `v1.1.16-es.1`) adjunta los 4 APK como assets
   directos más `SHA256SUMS.txt`. Enlaces estables:
   `https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/<nombre>.apk`.
@@ -163,13 +169,14 @@ micrófono, cámara ni Bluetooth.
 |---|---|
 | ▲ ▼ ◀ ▶ | Mueve el foco; el elemento enfocado se resalta con un borde de color y se agranda ligeramente. |
 | OK | Abre la cámara, pulsa el botón o, en la cuadrícula, abre en pantalla completa la cámara que se está reproduciendo. |
-| OK en vivo a pantalla completa | Cambia de modo: **PTZ → Zoom → Encuadre → Controles**. Un aviso con borde neón indica el modo activo. |
+| OK en vivo a pantalla completa | Cambia de modo: **PTZ → Zoom → Encuadre → Controles**. Una etiqueta fija «Mando: … · OK: …» indica el modo activo y qué hace OK. |
+| Rojo · Verde · Amarillo · Azul | Atajos directos en cualquier modo: **Foto · Vídeo · Audio · Resolución** (Full HD ⇄ Ligero). |
 | ▲ ▼ ◀ ▶ en modo PTZ | Mueven la cámara: mantener pulsado = movimiento continuo, soltar = parar. |
 | ▲ ▶ / ▼ ◀ en modo Zoom | Acercar / alejar (zoom digital hasta 5×). CH+ / CH− también hacen zoom en cualquier modo. |
 | ▲ ▼ ◀ ▶ en modo Encuadre | Desplazan la imagen ampliada. |
-| Controles | Reconectar, calidad FHD/HD, audio, presets, grabar, ajustes. El pad PTZ en pantalla también responde: enfoca una flecha y mantén OK. |
+| Controles | Barra inferior con ◀ ▶ + OK: Resolución, Audio, Foto, Vídeo, Reconectar y «Salir». En modo Ligero el botón dice «Volver a Full HD». |
 | ▶❚❚ (si el mando lo tiene) | Reconectar el vídeo. |
-| ATRÁS | En vivo: sale de pantalla completa a los controles; otra vez, vuelve a la lista. |
+| ATRÁS | Con la barra abierta la cierra; si no, sale de pantalla completa al **panel panorámico** (vídeo a la izquierda, controles a la derecha); otra vez, vuelve a la lista. |
 
 - En la **cuadrícula**, al mover el foco sobre una cámara empieza a reproducirse; OK la abre a
   pantalla completa.
@@ -180,6 +187,57 @@ micrófono, cámara ni Bluetooth.
   que escala igual en Full HD 1920×1080 (TV, 320 dpi) y en HD 1280×720 (TV Box): ~960×540 dp.
 - Instalación: `adb connect <ip-del-tv>:5555` y `adb install -r clickvigia-tv-fhd-armeabi-v7a.apk`
   (o el de TV Box).
+
+- En Grabaciones/Calendario, ▶ cambia de **Videos** a **Fotos de eventos** y ◀ regresa, sin pulsar OK.
+- En TV no hay ventana flotante (PiP): en el lanzador no recibe el foco del mando.
+- El banner panorámico queda fijo arriba en la pantalla principal; el campo IPv4 solo se edita con OK
+  (el teclado no atrapa las flechas).
+- Vigía de imagen congelada: si no llega un fotograma nuevo en 6 s, reconecta; tras 2 congelamientos
+  en TV pasa a Ligero, y vuelve **sola a Full HD** tras 3 min estables.
+
+## Enviar a pantalla (celular → TV)
+
+Chromecast no reproduce RTSP, así que el celular no transmite el vídeo: **ordena a la TV** (con
+CLICK VIGÍA abierta) que abra la misma cámara, que la TV ya tiene guardada.
+
+1. En la TV, la pantalla principal muestra un **código de 4 dígitos**.
+2. En el celular, en vivo, pulsa **«Enviar a pantalla»** (junto a «Hablar»), elige la TV y escribe el código.
+3. La cámara se abre de inmediato en la TV y el celular pasa a ser el **control remoto**: cruceta PTZ,
+   zoom, Resolución, Foto, Vídeo, Audio y «Cerrar en la TV».
+
+Seguridad: descubrimiento por NSD (`_clickvigia._tcp.`) solo en la red local, código obligatorio
+(5 fallos = bloqueo de 1 min), nunca se envían contraseñas. Para Chromecast u otras pantallas queda
+«Duplicar pantalla del celular» (Cast de Android).
+
+## Novedades 1.1.16-es.1
+
+| Área | Cambio |
+|---|---|
+| Marca | Icono de la app con el arte oficial «CLICK VIGÍA by CLICK TV DIGITAL» (`tools/branding/generar_icono_app.py`), banner panorámico de TV y franja compacta en celular (`tools/branding/generar_banners.py`), imágenes web (`tools/branding/generar_web.py`). |
+| TV | Foco neón continuo en todas las pantallas, modo del mando visible, atajos de colores, panel panorámico, sin PiP. |
+| Celular | Barra inferior equilibrada: «Hablar» + «Enviar a pantalla»; tres puntos de nuevo visibles. |
+| Calidad | Cambio Full HD ⇄ Ligero en menos de 3 s, botón directo «Volver a FHD» y vuelta automática a Full HD. |
+| Grabaciones / Calendario | Calendario con scroll completo y reproducción en la misma ventana; cámara lenta **0,5x**; las grabaciones abren en Ligero (imagen inmediata) y pasan solas a Full HD en el mismo segundo; reproducción DVR fluida con búfer anti-jitter de 1 s (absorbe ráfagas Wi-Fi con pausas de hasta ~1 s); «↻ Recargar» en Calendario; si Full HD no entrega vídeo vuelve solo a Ligero. |
+| Fotos | Siempre en **Full HD**: en vivo, si estás en Ligero, la app pasa un instante a Full HD para la foto (a la resolución real del vídeo, también en el celular) y vuelve a Ligero; las fotos de eventos de Calendario y Grabaciones se abren directamente como fotograma Full HD del vídeo principal. |
+| Reproducción DVR en vivo | La barra de controles se oculta sola mientras el vídeo reproduce y vuelve con un toque o con OK del mando; botón de **pantalla completa** (oculta pestañas y lista) y giro a horizontal en celular. |
+| Estabilidad | Si la cámara corta la conexión NETIP durante una orden, la app ya no se cierra. |
+| V380 (8800) | Detección tolerante a latencia (2 intentos de 1,5 s) y mensaje claro: el vídeo V380 aún no es compatible. |
+
+## Herramientas y skills usados
+
+| Herramienta / skill | Uso en este proyecto |
+|---|---|
+| **graphify** | Grafo de conocimiento del código (`graphify-out/`) para ubicar módulos y dependencias. |
+| **jcodemunch-mcp** (jcode) | Índice de símbolos del repositorio para buscar funciones sin leer archivos completos. |
+| **replica-skill** | Método de reconstrucción/diseño de pantallas y checklist de paridad. |
+| **frontend-design** (Anthropic) | Dirección visual de la landing y de las pantallas. |
+| **design-taste-frontend** (taste-skill) | Criterios anti-plantilla: una sola jerarquía, espaciado uniforme, sin adornos. |
+| **emil-design-eng** (Emil Kowalski) | Detalles de interacción: escala 0,97 al pulsar, salidas de 150 ms, sin animar acciones de teclado. |
+| Android SDK · Gradle · Kotlin · Jetpack Compose · Media3 | Compilación y app. |
+| ADB | Instalación `-r -d` y pruebas en Android TV y celular por red. |
+| GitHub Actions | Compilación de los 4 APK firmados, pruebas, Continuity Guard y Release. |
+| GitHub Releases · Pages · Obtainium | Distribución de APK, landing en `docs/` y actualizaciones automáticas. |
+| Pillow (Python) | Generación de banners, icono e imagen Open Graph desde el arte oficial. |
 
 ## Privacidad y seguridad
 

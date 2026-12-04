@@ -3,9 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CLICK VIGÍA — Descargas</title>
-<meta name="description" content="Alerta Click Vigía — Control Local de Cámaras IP. Descarga los APK para celular, Android TV y TV Box.">
+<title>CLICK VIGÍA — Control Local de Cámaras IP para celular y Android TV</title>
+<meta name="description" content="CLICK VIGÍA by CLICK TV DIGITAL: ve y controla tus cámaras IP en tu red local, sin nube. Cámaras IP, monitoreo, alertas, control PTZ y acceso desde celular, Android TV y TV Box. Descarga gratis los 4 APK.">
+<link rel="canonical" href="https://clicktvdigital.github.io/CLICK-VIGIA/">
 <link rel="icon" href="branding/CLICK_VIGIA.png">
+<meta name="theme-color" content="#07090c">
+<!-- Vista previa al compartir el enlace (WhatsApp, Facebook, Telegram, X, LinkedIn) -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CLICK VIGÍA">
+<meta property="og:locale" content="es_EC">
+<meta property="og:url" content="https://clicktvdigital.github.io/CLICK-VIGIA/">
+<meta property="og:title" content="CLICK VIGÍA — Tu Cámaras. Tu Control. Tu Seguridad.">
+<meta property="og:description" content="App gratuita para ver y controlar cámaras IP en tu red local, sin nube: Cámaras IP, Monitoreo, Alertas, Control y Acceso Remoto desde celular, Android TV y TV Box.">
+<meta property="og:image" content="https://clicktvdigital.github.io/CLICK-VIGIA/branding/click-vigia-og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CLICK VIGÍA by CLICK TV DIGITAL — Tu Cámaras. Tu Control. Tu Seguridad.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CLICK VIGÍA — Tu Cámaras. Tu Control. Tu Seguridad.">
+<meta name="twitter:description" content="Ve y controla tus cámaras IP en tu red local, sin nube. Celular, Android TV y TV Box.">
+<meta name="twitter:image" content="https://clicktvdigital.github.io/CLICK-VIGIA/branding/click-vigia-og.jpg">
 <style>
   :root {
     --bg: #07090c; --panel: #11161b; --line: #222a31; --text: #e6eaed; --muted: #9aa6ad;
@@ -38,20 +55,41 @@
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; }
   footer { margin-top: 56px; color: var(--muted); font-size: .85rem; }
+  .banner { display: block; width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line);
+    aspect-ratio: 4 / 1; object-fit: cover; }
+  .features { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .features li { background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 14px; font-size: .9rem; }
+  .share { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .share a, .share button { font: inherit; font-size: .92rem; font-weight: 600; color: var(--text);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px;
+    text-decoration: none; cursor: pointer; transition: transform 120ms ease-out; }
+  .share a:active, .share button:active, .btn:active { transform: scale(0.97); }
+  .share a:focus-visible, .share button:focus-visible, .share a:hover, .share button:hover {
+    box-shadow: 0 0 0 3px var(--neon); outline: none; }
+  .share .ok { color: var(--brand); font-size: .9rem; align-self: center; }
   a { color: var(--brand); }
 </style>
 </head>
 <body>
 <main>
-  <header>
+  <img class="banner" src="branding/click-vigia-banner.jpg" width="2400" height="600"
+    alt="CLICK VIGÍA by CLICK TV DIGITAL — Tu Cámaras. Tu Control. Tu Seguridad.">
+  <header style="margin-top:28px">
     <img src="branding/CLICK_VIGIA.png" alt="Logotipo de CLICK VIGÍA">
     <div>
       <h1>CLICK VIGÍA</h1>
-      <p class="tagline">Alerta Click Vigía — Control Local de Cámaras IP</p>
+      <p class="tagline">Tu Cámaras. Tu Control. Tu Seguridad.</p>
+      <p class="meta" style="margin:2px 0 0">Alerta Click Vigía — Control Local de Cámaras IP · by CLICK TV DIGITAL</p>
     </div>
   </header>
   <p class="lead">Ve y controla tus cámaras IP directamente en tu red local, sin nube ni cuentas.
-    NETIP/Sofia, RTSP y ONVIF; escaneo automático IPv4; celular, Android TV y TV Box.</p>
+    NETIP/Sofia, RTSP y ONVIF; escaneo automático IPv4; celular, Android TV y TV Box.
+    Envía la cámara del celular a la TV y úsalo como control remoto.</p>
+  <ul class="features" aria-label="Funciones">
+    <li>Cámaras IP</li><li>Monitoreo en vivo</li><li>Alertas</li><li>Control PTZ y zoom</li>
+    <li>Acceso remoto en tu red</li><li>Grabaciones de la SD</li>
+  </ul>
 
   <h2>Descargas <span class="meta" id="release-name"></span></h2>
   <div class="grid" id="downloads">
@@ -71,6 +109,30 @@
   <p class="meta">Los cuatro comparten paquete y firma: se instalan encima sin perder cámaras guardadas.
     Requiere Android 8.0 o superior. Sumas completas en
     <a href="https://github.com/clicktvdigital/CLICK-VIGIA/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
+
+  <h2>Novedades de la versión 1.1.16-es.1</h2>
+  <ul>
+    <li>Cuatro perfiles firmados con la misma clave: TV Full HD, TV Box HD, celular arm64 y celular armeabi-v7a.</li>
+    <li>Detección de cámaras V380 (puerto 8800) y filtro de routers en el escaneo de red.</li>
+    <li>Android TV: navegación con mando D-pad y menor latencia en el streaming.</li>
+    <li>Videos y Fotos de eventos se cambian con ◀ / ▶ en la TV.</li>
+    <li>Enviar la cámara del celular a la pantalla de la TV.</li>
+    <li>Nueva cabecera de marca y actualización de iconos y banner.</li>
+  </ul>
+  <p class="meta">Versión en prueba: los cambios de la TV y del envío a pantalla siguen pendientes de validación en dispositivo.</p>
+
+  <h2>Compartir</h2>
+  <p class="meta">Envía este enlace: al compartirlo se muestra la imagen y la descripción de CLICK VIGÍA.</p>
+  <div class="share" id="share">
+    <a id="sh-wa" href="https://wa.me/?text=" target="_blank" rel="noopener">WhatsApp</a>
+    <a id="sh-fb" href="https://www.facebook.com/sharer/sharer.php?u=" target="_blank" rel="noopener">Facebook</a>
+    <a id="sh-tg" href="https://t.me/share/url?url=" target="_blank" rel="noopener">Telegram</a>
+    <a id="sh-x" href="https://twitter.com/intent/tweet?url=" target="_blank" rel="noopener">X</a>
+    <a id="sh-in" href="https://www.linkedin.com/sharing/share-offsite/?url=" target="_blank" rel="noopener">LinkedIn</a>
+    <button type="button" id="sh-native" hidden>Compartir…</button>
+    <button type="button" id="sh-copy">Copiar enlace</button>
+    <span class="ok" id="sh-ok" aria-live="polite"></span>
+  </div>
 
   <h2>Actualizaciones automáticas con Obtainium</h2>
   <ol>
@@ -98,6 +160,31 @@
   </footer>
 </main>
 <script>
+  // Botones para compartir: siempre el enlace público de la página (vista previa Open Graph).
+  (function () {
+    var url = "https://clicktvdigital.github.io/CLICK-VIGIA/";
+    var text = "CLICK VIGÍA — Tu Cámaras. Tu Control. Tu Seguridad. Ve y controla tus cámaras IP sin nube en celular y Android TV:";
+    var e = encodeURIComponent;
+    document.getElementById("sh-wa").href += e(text + " " + url);
+    document.getElementById("sh-fb").href += e(url);
+    document.getElementById("sh-tg").href += e(url) + "&text=" + e(text);
+    document.getElementById("sh-x").href += e(url) + "&text=" + e(text);
+    document.getElementById("sh-in").href += e(url);
+    var ok = document.getElementById("sh-ok");
+    var nat = document.getElementById("sh-native");
+    if (navigator.share) {
+      nat.hidden = false;
+      nat.addEventListener("click", function () {
+        navigator.share({ title: "CLICK VIGÍA", text: text, url: url }).catch(function () {});
+      });
+    }
+    document.getElementById("sh-copy").addEventListener("click", function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+        .then(function () { ok.textContent = "Enlace copiado"; })
+        .catch(function () { ok.textContent = url; });
+    });
+  })();
+
   // Rellena versión y SHA-256 desde la API pública de GitHub; los enlaces funcionan aunque falle.
   fetch("https://api.github.com/repos/clicktvdigital/CLICK-VIGIA/releases/latest")
     .then(function (r) { return r.ok ? r.json() : null; })
@@ -113,5 +200,25 @@
     })
     .catch(function () {});
 </script>
+<!-- APOYO_CLICK_VIGIA_START -->
+<section id="apoyo" class="apoyo-clickvigia" style="margin:2rem 0;padding:1.5rem;border:1px solid #2a3342;border-radius:12px;">
+  <h2>Apoyar CLICK VIGÍA — CLICK TV DIGITAL</h2>
+  <p>CLICK VIGÍA es gratuita. Si deseas apoyar este proyecto independiente de CLICK TV DIGITAL, verifica siempre el destinatario y el valor en tu aplicación o plataforma antes de confirmar cualquier aporte.</p>
+  <p><strong>GitHub Sponsors:</strong> <a href="https://github.com/sponsors/clicktvdigital" target="_blank" rel="noopener noreferrer">https://github.com/sponsors/clicktvdigital</a></p>
+  <ul>
+    <li><a href="https://ppls.me/izAAuu8fptGHF6uZBV9L4Q" target="_blank" rel="noopener noreferrer">PayPhone — Pago voluntario</a></li>
+    <li><a href="https://pagar.deuna.app/H92p/person?id=v1e_WT373U4AKPZ46YWW" target="_blank" rel="noopener noreferrer">Banco Pichincha</a></li>
+    <li><a href="https://pagar.deuna.app/H92p/person/payment?id=858a7565a7fa5e9bc2302b7836e1fdf2d8635300" target="_blank" rel="noopener noreferrer">Deuna del Banco Pichincha</a></li>
+    <li><a href="https://app.binance.com/uni-qr/RMqefYgh" target="_blank" rel="noopener noreferrer">Binance Pay — Aporte mediante Binance Pay</a></li>
+    <li><a href="https://www.paypal.com/ncp/payment/9XTVG6H4YU6JY" target="_blank" rel="noopener noreferrer">PayPal — Aporte en línea</a></li>
+    <li><a href="https://www.patreon.com/clicktvdigital" target="_blank" rel="noopener noreferrer">Patreon — Apoyo recurrente</a></li>
+  </ul>
+</section>
+<!-- APOYO_CLICK_VIGIA_END -->
+
+
+
+
+<style id="click-neon-ui">a[href],button,.support-box a,.support-box li a,#extra-landing a,#landing-extra a,.share a,.share button,.btn{display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:6px !important;background:#111820 !important;color:#eef3f7 !important;border:1px solid #00f5ff !important;border-radius:12px !important;padding:9px 14px !important;margin:4px 6px 4px 0 !important;text-decoration:none !important;font-weight:600 !important;font-size:.92rem !important;box-shadow:0 0 8px rgba(0,245,255,.25) !important;cursor:pointer !important}a[href]:hover,button:hover,.support-box a:hover,.support-box li a:hover,#extra-landing a:hover,#landing-extra a:hover,.share a:hover,.share button:hover,.btn:hover{border-color:#54e0c7 !important;box-shadow:0 0 14px rgba(0,245,255,.55) !important}.support-box ul,#extra-landing ul,#landing-extra ul,.share{display:flex !important;flex-wrap:wrap !important;gap:8px !important;padding-left:0 !important;list-style:none !important}pre,code{max-width:100% !important;white-space:pre-wrap !important;word-break:break-word !important}</style>
 </body>
 </html>

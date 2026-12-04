@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -96,15 +102,39 @@ fun CameraStreamPlayer(
     onExitFullscreen: (() -> Unit)? = null,
     onEnterPip: (() -> Unit)? = null,
     onOverlayVisibilityChanged: ((Boolean) -> Unit)? = null,
+    /**
+     * Android TV / TV Box remote: overlay buttons get the neon focus ring and a label
+     * with their colour-key shortcut, the first button takes focus when the bar opens,
+     * the bar stays up while the remote is used, and the video surface does not steal
+     * focus (touch/mouse taps still toggle the bar).
+     */
+    tvControls: Boolean = false,
+    /** Bump to open the overlay from outside (e.g. OK on the remote → "Controles"). */
+    showControlsRequest: Int = 0,
 ) {
     var chromeVisible by remember { mutableStateOf(overlayInitiallyVisible) }
     val statusColors = MaterialTheme.statusColors
+    // Any key press inside the overlay restarts the auto-hide timer on TV.
+    var interaction by remember { mutableStateOf(0) }
+    val firstButtonFocus = remember { FocusRequester() }
 
-    LaunchedEffect(chromeVisible, showOverlay, fullscreen, playbackState) {
+    LaunchedEffect(showControlsRequest) {
+        if (showControlsRequest > 0 && showOverlay) chromeVisible = true
+    }
+
+    LaunchedEffect(chromeVisible, showOverlay, fullscreen, playbackState, interaction) {
         onOverlayVisibilityChanged?.invoke(chromeVisible)
         if (showOverlay && chromeVisible) {
-            delay(IcseeMotion.CONTROLS_AUTO_HIDE_MS)
+            delay(if (tvControls) TV_CONTROLS_AUTO_HIDE_MS else IcseeMotion.CONTROLS_AUTO_HIDE_MS)
             chromeVisible = false
+        }
+    }
+
+    // TV: put the remote's focus on the first bottom button as soon as the bar opens.
+    LaunchedEffect(chromeVisible, tvControls) {
+        if (tvControls && chromeVisible) {
+            delay(80)
+            runCatching { firstButtonFocus.requestFocus() }
         }
     }
 
@@ -115,7 +145,9 @@ fun CameraStreamPlayer(
             is RtspPlayerState.Offline,
             is RtspPlayerState.AuthenticationFailed,
             is RtspPlayerState.Error,
-            -> chromeVisible = true
+            // TV: the status scrim already shows the state; opening the bar here would
+            // pull the remote's focus away from the video (PTZ/Zoom) behind the user's back.
+            -> if (!tvControls) chromeVisible = true
             else -> Unit
         }
     }
@@ -123,12 +155,32 @@ fun CameraStreamPlayer(
     Box(
         modifier
             .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                if (showOverlay) chromeVisible = !chromeVisible
-            },
+            .then(
+                if (tvControls) {
+                    Modifier
+                        .pointerInput(showOverlay) {
+                            detectTapGestures { if (showOverlay) chromeVisible = !chromeVisible }
+                        }
+                        .onPreviewKeyEvent { ev ->
+                            interaction++
+                            // BACK with the bar open closes only the bar (the arrows return to
+                            // the video); a second BACK leaves full screen as before.
+                            if (chromeVisible && ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                                if (ev.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP) chromeVisible = false
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                } else {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        if (showOverlay) chromeVisible = !chromeVisible
+                    }
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         PlayerSurface(
@@ -166,7 +218,7 @@ fun CameraStreamPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (fullscreen && onExitFullscreen != null) {
-                                OverlayIconButton(Icons.Default.Close, "Salir de pantalla completa", onExitFullscreen)
+                                OverlayIconButton(Icons.Default.Close, "Salir de pantalla completa", onExitFullscreen, tv = tvControls, tvLabel = "Salir")
                             }
                             Column(Modifier.weight(1f)) {
                                 if (title != null) {
@@ -191,11 +243,23 @@ fun CameraStreamPlayer(
                                 }
                             }
                             if (onEnterPip != null) {
-                                OverlayIconButton(Icons.Default.PictureInPictureAlt, "Ventana flotante", onEnterPip)
+                                OverlayIconButton(Icons.Default.PictureInPictureAlt, "Ventana flotante", onEnterPip, tv = tvControls)
                             }
                         }
                     }
 
+                    if (tvControls) {
+                        Text(
+                            "Barra de controles · ◀ ▶ elegir · OK activar · Atrás: volver al vídeo",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 104.dp)
+                                .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                     // Bottom controls
                     Row(
                         Modifier
@@ -206,7 +270,9 @@ fun CameraStreamPlayer(
                                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)),
                                 ),
                             )
-                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
+                            // ◀ ▶ walk the bottom buttons in order before leaving the bar.
+                            .focusGroup(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -215,6 +281,10 @@ fun CameraStreamPlayer(
                                 if (mainStream) Icons.Default.Hd else Icons.Default.Sd,
                                 if (mainStream) "Cambiar a calidad SD" else "Cambiar a calidad HD",
                                 onToggleQuality,
+                                tv = tvControls,
+                                tvLabel = if (mainStream) "Full HD" else "Volver a Full HD",
+                                keyColor = TvKeyBlue,
+                                focusRequester = firstButtonFocus,
                             )
                         }
                         if (onToggleMute != null) {
@@ -222,21 +292,31 @@ fun CameraStreamPlayer(
                                 if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                 if (muted) "Activar sonido" else "Silenciar",
                                 onToggleMute,
+                                tv = tvControls,
+                                tvLabel = if (muted) "Audio: no" else "Audio: sí",
+                                keyColor = TvKeyYellow,
+                                focusRequester = if (onToggleQuality == null) firstButtonFocus else null,
                             )
                         }
                         if (onSnapshot != null) {
-                            OverlayIconButton(Icons.Default.CameraAlt, "Captura", onSnapshot)
+                            OverlayIconButton(
+                                Icons.Default.CameraAlt, "Captura", onSnapshot,
+                                tv = tvControls, tvLabel = "Foto", keyColor = TvKeyRed,
+                            )
                         }
                         if (onToggleRecording != null) {
                             OverlayIconButton(
                                 if (recording) Icons.Default.Stop else Icons.Default.Videocam,
-                                if (recording) "Detener grabación" else "Record",
+                                if (recording) "Detener grabación" else "Grabar vídeo",
                                 onToggleRecording,
                                 tint = if (recording) statusColors.recording else Color.White,
+                                tv = tvControls,
+                                tvLabel = if (recording) "Detener vídeo" else "Vídeo",
+                                keyColor = TvKeyGreen,
                             )
                         }
                         if (onReconnect != null && !playbackState.isOnAir) {
-                            OverlayIconButton(Icons.Default.Refresh, "Reconectar video", onReconnect)
+                            OverlayIconButton(Icons.Default.Refresh, "Reconectar video", onReconnect, tv = tvControls, tvLabel = "Reconectar")
                         }
                         if (!fullscreen && onFullscreen != null) {
                             OverlayIconButton(Icons.Default.Fullscreen, "Pantalla completa", onFullscreen)
@@ -284,6 +364,11 @@ private fun PlayerSurface(
                     )
                     player = exoPlayer
                     useController = false
+                    // The video is a classic View inside Compose: keep it out of D-pad focus
+                    // so the remote never gets "lost" inside it on TV.
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     playerView = this
                     onBindPlayerView?.invoke(this)
@@ -360,20 +445,54 @@ fun PlaybackStatusChip(state: RtspPlayerState) {
     }
 }
 
+/** Overlay auto-hide on TV: long enough to read the labels and move with the D-pad. */
+private const val TV_CONTROLS_AUTO_HIDE_MS = 8_000L
+
+/** Colour keys of the remote (KEYCODE_PROG_RED/GREEN/YELLOW/BLUE) shown next to each label. */
+val TvKeyRed = Color(0xFFFF3B30)
+val TvKeyGreen = Color(0xFF34C759)
+val TvKeyYellow = Color(0xFFFFCC00)
+val TvKeyBlue = Color(0xFF0A84FF)
+
 @Composable
 private fun OverlayIconButton(
     icon: ImageVector,
     desc: String,
     onClick: () -> Unit,
     tint: Color = Color.White,
+    tv: Boolean = false,
+    tvLabel: String? = null,
+    keyColor: Color? = null,
+    focusRequester: FocusRequester? = null,
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.45f)),
-    ) {
-        Icon(icon, desc, tint = tint, modifier = Modifier.size(22.dp))
+    val button: @Composable () -> Unit = {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .then(if (tv) Modifier.tvFocusRing(CircleShape) else Modifier)
+                .size(if (tv) 52.dp else 44.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f)),
+        ) {
+            Icon(icon, desc, tint = tint, modifier = Modifier.size(if (tv) 26.dp else 22.dp))
+        }
+    }
+    if (!tv || tvLabel == null) {
+        button()
+        return
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        button()
+        Row(
+            Modifier.padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (keyColor != null) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(keyColor))
+            }
+            Text(tvLabel, color = Color.White, fontSize = 12.sp, maxLines = 1)
+        }
     }
 }

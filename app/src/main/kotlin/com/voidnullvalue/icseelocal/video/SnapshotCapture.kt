@@ -40,9 +40,11 @@ class SnapshotCapture(private val context: Context) {
         surfaceView: SurfaceView,
         cameraName: String,
         onFrame: ((Bitmap) -> Unit)? = null,
+        nativeWidth: Int = 0,
+        nativeHeight: Int = 0,
     ): SnapshotResult {
         val bitmap = try {
-            copySurface(surfaceView)
+            copySurface(surfaceView, nativeWidth, nativeHeight)
         } catch (e: Exception) {
             return SnapshotResult.Failure("No se pudo capturar: ${e.message}")
         }
@@ -56,13 +58,39 @@ class SnapshotCapture(private val context: Context) {
         }
     }
 
-    private suspend fun copySurface(surfaceView: SurfaceView): Bitmap {
+    /**
+     * Copies the frame at the VIDEO's own resolution (e.g. 1920×1080) when known. A small
+     * on-screen view (phone) has a buffer of its own size, so the Surface is resized to
+     * the video for a moment and restored after the copy; otherwise the photo would only
+     * be as sharp as the view. Must be called on the main thread.
+     */
+    private suspend fun copySurface(surfaceView: SurfaceView, nativeWidth: Int, nativeHeight: Int): Bitmap {
         require(surfaceView.width > 0 && surfaceView.height > 0) { "El video todavía no está listo para capturar" }
-        val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
-        val deferred = CompletableDeferred<Boolean>()
-        PixelCopy.request(surfaceView, bitmap, { result -> deferred.complete(result == PixelCopy.SUCCESS) }, handler)
-        if (!deferred.await()) throw IllegalStateException("No se pudo copiar la imagen del video")
-        return bitmap
+        val native = nativeWidth > 0 && nativeHeight > 0
+        val w = if (native) nativeWidth else surfaceView.width
+        val h = if (native) nativeHeight else surfaceView.height
+        val frame = surfaceView.holder.surfaceFrame
+        val resize = native && (frame.width() < w || frame.height() < h)
+        if (resize) {
+            surfaceView.holder.setFixedSize(w, h)
+            kotlinx.coroutines.delay(SURFACE_RESIZE_SETTLE_MS) // next frames render at full size
+        }
+        try {
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val deferred = CompletableDeferred<Boolean>()
+            PixelCopy.request(surfaceView, bitmap, { result -> deferred.complete(result == PixelCopy.SUCCESS) }, handler)
+            if (!deferred.await()) {
+                bitmap.recycle()
+                throw IllegalStateException("No se pudo copiar la imagen del video")
+            }
+            return bitmap
+        } finally {
+            if (resize) surfaceView.holder.setSizeFromLayout()
+        }
+    }
+
+    private companion object {
+        const val SURFACE_RESIZE_SETTLE_MS = 400L
     }
 
     private fun saveBitmap(bitmap: Bitmap, cameraName: String): SnapshotResult {

@@ -190,6 +190,8 @@ data class DeviceManagementUiState(
     val dvrSelectedClip: RecordedFile? = null,
     val dvrPlaybackOpen: Boolean = false,
     val dvrPlaybackStatus: String? = null,
+    /** True only while the SD controller is actually playing (not opening, stopped or failed). */
+    val dvrPlaybackPlaying: Boolean = false,
     /** Playback stream used by this camera. iCSee 8.9.7 uses streamType 0 for card playback. */
     val dvrPlaybackStreamType: Int = 1,
     /** Absolute position inside the selected clip, for the scrubber. */
@@ -308,7 +310,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun load(cameraId: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val found = store.cameras.first().firstOrNull { it.id == cameraId } ?: return@launch
 
             // Release any previously-held camera before acquiring the new one.
@@ -336,13 +338,13 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         sessionManager = manager
         held = found
         clockStatusJob?.cancel()
-        clockStatusJob = viewModelScope.launch {
+        clockStatusJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             manager.clockCoordinator.status.collect { clockStatus ->
                 _state.value = _state.value.copy(clockSyncStatus = clockStatus)
             }
         }
         stateJob?.cancel()
-        stateJob = viewModelScope.launch {
+        stateJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             manager.state.collect { connState ->
                 _state.value = _state.value.copy(connectionState = connState)
                 if (connState is ConnectionState.Authenticated) {
@@ -427,7 +429,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             _state.value = _state.value.copy(errorMessage = "Todavía sin conexión")
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, errorMessage = null)
             runCatching { action(channel) }
                 .onFailure { _state.value = _state.value.copy(errorMessage = it.message ?: "La solicitud falló") }
@@ -562,7 +564,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             is ConnectionState.Streaming -> current.sessionId
             else -> return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, errorMessage = null)
             runCatching { manager.clockCoordinator.readClock(transport, channel, sid) }
                 .onSuccess { value ->
@@ -687,7 +689,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, rebootRequested = false)
             runCatching {
                 val json = """{"Name":"OPMachine","OPMachine":{"Action":"Reboot"},"SessionID":"0x%08x"}""".format(sid.toLong())
@@ -724,7 +726,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     fun changePassword(newPassword: String) {
         val cam = camera ?: return
         val creds = credentials ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, passwordChangeInFlight = true)
             runCatching {
                 val result = ChangeRandomUserClient.changeUser(
@@ -782,7 +784,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val cam = camera ?: return
         val creds = credentials ?: return
         if (newUsername.isBlank() || newUsername == creds.username) return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true)
             runCatching {
                 val sidHex = "0x%08x".format(sid.toLong())
@@ -876,7 +878,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, formatRequested = false)
             runCatching {
                 val json = buildJsonObject {
@@ -928,7 +930,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
         val ch = camera?.channel ?: 0
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(recordingsQuerying = true, recordings = null, errorMessage = null)
             runCatching {
                 val storageJson = "{\"Name\":\"StorageInfo\",\"StorageInfo\":{},\"SessionID\":\"0x%08x\"}".format(sid.toLong())
@@ -1099,7 +1101,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             is ConnectionState.Streaming -> current.sessionId
             else -> return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(busy = true, errorMessage = null, statusMessage = null)
             runCatching { manager.clockCoordinator.sync(transport, channel, sid, manual = true) }
                 .onSuccess { outcome ->
@@ -1167,7 +1169,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val ch = camera?.channel ?: 0
 
         recordingDayQueryJob?.cancel()
-        recordingDayQueryJob = viewModelScope.launch {
+        recordingDayQueryJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(
                 selectedRecordingDay = day,
                 recordingsQuerying = true,
@@ -1273,7 +1275,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         // exposing the next selection. This prevents an old Stop from killing a new Start.
         val generation = ++dvrPlaybackGeneration
         dvrPlaybackRestartJob?.cancel()
-        dvrPlaybackRestartJob = viewModelScope.launch {
+        dvrPlaybackRestartJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             dvrPlaybackSwitchMutex.withLock {
                 if (generation != dvrPlaybackGeneration) return@withLock
                 stopDirectDvrPlaybackLockedInternal(clearSurface = false)
@@ -1287,14 +1289,24 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     java.time.Duration.between(clipBegin, target).toMillis()
                         .coerceIn(0L, clipDurationMs.coerceAtLeast(0L))
                 else 0L
+                val keepLigero = dvrLigeroChosenAtMs != 0L &&
+                    android.os.SystemClock.elapsedRealtime() - dvrLigeroChosenAtMs < DVR_LIGERO_KEEP_MS
+                dvrAutoFhdPending = !keepLigero
+                dvrAutoFhdInProgress = false
+                dvrLigeroFallbackDone = false
+                dvrFhdFallbackDone = false
                 _state.value = _state.value.copy(
                     dvrSelectedTime = exactTime,
                     dvrSelectedClip = clip,
                     dvrPlaybackOpen = true,
-                    dvrPlaybackStatus = "Abriendo modo ligero…",
+                    dvrPlaybackStatus = if (keepLigero) "Abriendo modo ligero…" else "Abriendo grabación…",
                     dvrPlaybackPositionMs = offsetMs,
                     dvrPlaybackDurationMs = clipDurationMs,
                     dvrPlaybackAspectRatio = 16f / 9f,
+                    // Measured on the TV (V5 firmware): opening a clip directly in the main
+                    // (FHD) stream often delivers no video within 8 s, while Ligero starts at
+                    // once and a switch to FHD *during* playback works. So every clip starts in
+                    // Ligero and moves to Full HD by itself once frames are flowing.
                     dvrPlaybackStreamType = 1,
                     playUri = null,
                     playBuffering = false,
@@ -1324,7 +1336,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     private fun scheduleDvrPlaybackRestart(surface: Surface) {
         val generation = ++dvrPlaybackGeneration
         dvrPlaybackRestartJob?.cancel()
-        dvrPlaybackRestartJob = viewModelScope.launch {
+        dvrPlaybackRestartJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             dvrPlaybackSwitchMutex.withLock {
                 if (generation == dvrPlaybackGeneration) {
                     startDirectDvrPlaybackLocked(surface, generation)
@@ -1379,17 +1391,21 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             java.time.Duration.between(clipBegin, selected).toMillis().coerceAtLeast(0L)
         else 0L
 
-        sdPlaybackStateJob = viewModelScope.launch {
+        sdPlaybackStateJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             controller.state.collect { playback ->
+                // A replaced controller can still emit for a moment: ignore it, or its
+                // Playing/Error would be taken for the new stream's (Ligero ⇄ Full HD).
+                if (sdPlaybackController !== controller) return@collect
                 val text = when (playback) {
                     SdPlaybackState.Idle -> "Detenido"
                     SdPlaybackState.Buffering -> "Abriendo grabación…"
                     is SdPlaybackState.Playing ->
-                        "Reproduciendo · ${_state.value.dvrPlaybackSpeed.toInt()}x"
+                        "Reproduciendo · ${dvrSpeedLabel(_state.value.dvrPlaybackSpeed)}"
                     is SdPlaybackState.Error -> playback.message
                 }
                 _state.value = _state.value.copy(
                     dvrPlaybackStatus = text,
+                    dvrPlaybackPlaying = playback is SdPlaybackState.Playing,
                     dvrPlaybackPositionMs = if (playback is SdPlaybackState.Playing)
                         (baseOffsetMs + playback.positionMs).coerceAtMost(
                             _state.value.dvrPlaybackDurationMs.coerceAtLeast(baseOffsetMs)
@@ -1404,13 +1420,43 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                     } else _state.value.dvrPlaybackAspectRatio,
                 )
 
-                // V19 starts card playback in the lighter secondary stream.
-                // Never jump to FHD automatically: the user can request the original
-                // main stream manually, avoiding a heavy decoder/network switch.
-                if (playback is SdPlaybackState.Error && _state.value.dvrPlaybackStreamType == 1) {
+                val type = _state.value.dvrPlaybackStreamType
+                // Automatic Full HD: once Ligero is really rendering, switch to FHD at the
+                // same second (one restart). Skipped when the user picked Ligero recently.
+                if (playback is SdPlaybackState.Playing && type == 1 && dvrAutoFhdPending &&
+                    playback.framesRendered >= DVR_AUTO_FHD_MIN_FRAMES
+                ) {
+                    dvrAutoFhdPending = false
+                    dvrAutoFhdInProgress = true
                     _state.value = _state.value.copy(
-                        dvrPlaybackStatus = "Modo ligero no disponible en esta grabación · pulsa FHD para reintentar",
+                        dvrPlaybackStreamType = 0,
+                        dvrPlaybackStatus = "Pasando a Full HD…",
                     )
+                    seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
+                } else if (playback is SdPlaybackState.Playing && type == 0) {
+                    dvrAutoFhdInProgress = false
+                } else if (playback is SdPlaybackState.Error && type == 0 && !dvrFhdFallbackDone) {
+                    // FHD did not answer for this clip (automatic or chosen): go back to Ligero
+                    // once, at the same second, instead of leaving a black screen.
+                    dvrAutoFhdInProgress = false
+                    dvrAutoFhdPending = false
+                    dvrFhdFallbackDone = true
+                    _state.value = _state.value.copy(
+                        dvrPlaybackStreamType = 1,
+                        dvrPlaybackStatus = "Full HD no respondió en esta grabación · sigue en modo ligero",
+                    )
+                    seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
+                } else if (playback is SdPlaybackState.Error && type == 1 && !dvrLigeroFallbackDone) {
+                    // Ligero is not recorded for every clip: fall back to Full HD at once
+                    // (same position) instead of leaving the player stuck on an error.
+                    dvrLigeroChosenAtMs = 0L
+                    dvrLigeroFallbackDone = true
+                    dvrAutoFhdPending = false
+                    _state.value = _state.value.copy(
+                        dvrPlaybackStreamType = 0,
+                        dvrPlaybackStatus = "Modo ligero no disponible en esta grabación · cambiando a Full HD…",
+                    )
+                    seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
                 }
             }
         }
@@ -1434,15 +1480,31 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     fun setDvrPlaybackStreamType(streamType: Int) {
         val normalized = if (streamType == 1) 1 else 0
         if (_state.value.dvrPlaybackStreamType == normalized) return
+        dvrLigeroChosenAtMs = if (normalized == 1) android.os.SystemClock.elapsedRealtime() else 0L
+        dvrAutoFhdPending = false
+        dvrAutoFhdInProgress = false
         _state.value = _state.value.copy(
             dvrPlaybackStreamType = normalized,
-            dvrPlaybackStatus = if (normalized == 0) "Cambiando a FHD original…" else "Cambiando a modo ligero…",
+            dvrPlaybackStatus = if (normalized == 0) "Cambiando a Full HD…" else "Cambiando a modo ligero…",
         )
-        val surface = dvrPlaybackSurface
-        if (surface != null && surface.isValid && _state.value.dvrPlaybackOpen) {
-            scheduleDvrPlaybackRestart(surface)
+        if (_state.value.dvrPlaybackOpen) {
+            // Same restart as a seek, at the current position: both modes switch in one
+            // step and continue where the user was instead of starting the clip over.
+            seekDvrPlayback(_state.value.dvrPlaybackPositionMs)
         }
     }
+
+    /** When the user last chose Ligero for SD playback (0 = Full HD). Ligero is kept
+     *  for new clips only within [DVR_LIGERO_KEEP_MS]; after that they open in Full HD. */
+    private var dvrLigeroChosenAtMs = 0L
+    /** This clip should still move from Ligero to Full HD by itself. */
+    private var dvrAutoFhdPending = false
+    /** An automatic Ligero → Full HD switch is in flight (undo it if FHD fails). */
+    private var dvrAutoFhdInProgress = false
+    /** Ligero already failed once for this clip and fell back to Full HD (no loops). */
+    private var dvrLigeroFallbackDone = false
+    /** Full HD already failed once for this clip and fell back to Ligero (no loops). */
+    private var dvrFhdFallbackDone = false
 
     /** Retry the selected DVR event without closing the screen/surface. */
     fun retryDirectDvrPlayback() {
@@ -1459,6 +1521,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val normalized = when {
             speed >= 3f -> 4f
             speed >= 1.5f -> 2f
+            speed <= 0.75f -> 0.5f
             else -> 1f
         }
         _state.value = _state.value.copy(dvrPlaybackSpeed = normalized)
@@ -1490,12 +1553,13 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         ++dvrPlaybackGeneration
         dvrPlaybackRestartJob?.cancel()
         dvrPlaybackRestartJob = null
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             dvrPlaybackSwitchMutex.withLock {
                 stopDirectDvrPlaybackLockedInternal(clearSurface = close)
                 _state.value = _state.value.copy(
                     dvrPlaybackOpen = if (close) false else _state.value.dvrPlaybackOpen,
                     dvrPlaybackStatus = if (close) null else "Detenido",
+                    dvrPlaybackPlaying = false,
                 )
             }
         }
@@ -1520,7 +1584,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     private fun prefetchThumbsForDay(day: String?) {
         if (day.isNullOrBlank()) return
         thumbPrefetchJob?.cancel()
-        thumbPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+        thumbPrefetchJob = viewModelScope.launch(Dispatchers.IO + com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val cameraId = camera?.id ?: return@launch
             val pending = _state.value.recordings.orEmpty()
                 .filter {
@@ -1652,6 +1716,8 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
     fun openEventPhoto(clip: RecordedFile) {
         if (!clip.hasActivity) return
         photoEventJob?.cancel()
+        // The small list thumbnail is only a placeholder: event photos are always shown and
+        // saved as the Full HD frame of the main recording, extracted right away.
         val cached = clip.thumbPath?.takeIf { File(it).length() > 0L }
         _state.value = _state.value.copy(
             photoEventClip = clip,
@@ -1659,34 +1725,10 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             photoFullPath = null,
             photoSavedUri = null,
             photoResolution = null,
-            photoBusy = cached == null,
+            photoBusy = false,
             photoError = null,
         )
-        if (cached != null) return
-        val cameraId = camera?.id ?: return
-        thumbPrefetchJob?.cancel()
-        photoEventJob = viewModelScope.launch {
-            if (_state.value.dvrPlaybackOpen || _state.value.playBuffering || _state.value.downloadingClip != null) {
-                _state.value = _state.value.copy(
-                    photoBusy = false,
-                    photoError = "Cierra el reproductor o espera la descarga para cargar la vista previa.",
-                )
-                return@launch
-            }
-            runCatching { cacheThumbFor(clip, cameraId) }
-                .onFailure {
-                    if (_state.value.photoEventClip?.fileName == clip.fileName)
-                        _state.value = _state.value.copy(photoError = it.message ?: "No se pudo cargar la foto previa.")
-                }
-            if (_state.value.photoEventClip?.fileName != clip.fileName) return@launch
-            val cachedPath = recordingIndex.thumbFile(cameraId, clip.beginTime)
-                .takeIf { it.exists() && it.length() > 0L }?.absolutePath
-            _state.value = _state.value.copy(
-                photoPreviewPath = cachedPath,
-                photoBusy = false,
-                photoError = if (cachedPath == null) "La cámara no ofreció miniatura; prueba preparar el fotograma del video principal." else null,
-            )
-        }
+        prepareEventPhoto()
     }
 
     /**
@@ -1701,7 +1743,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         photoEventJob?.cancel()
         thumbPrefetchJob?.cancel()
         _state.value = _state.value.copy(photoBusy = true, photoError = null)
-        photoEventJob = viewModelScope.launch {
+        photoEventJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val app = getApplication<Application>()
             val output = File(app.cacheDir, "event_photo_${(camera?.id.orEmpty() + clip.beginTime).hashCode()}.jpg")
             runCatching {
@@ -1772,7 +1814,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val path = _state.value.photoFullPath ?: return
         if (_state.value.photoBusy) return
         _state.value = _state.value.copy(photoBusy = true, photoError = null)
-        photoEventJob = viewModelScope.launch {
+        photoEventJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             val result = withContext(Dispatchers.IO) {
                 com.voidnullvalue.icseelocal.video.EventFramePhotoStore.saveJpeg(
                     getApplication(), File(path), camera?.displayName ?: "camara", clip.beginTime,
@@ -1890,7 +1932,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             playTitle = "$date $startTime–$endTime",
             playError = null,
         )
-        streamPlayJob = viewModelScope.launch {
+        streamPlayJob = viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 dvrPlaybackRestartJob?.cancel()
                 dvrPlaybackRestartJob = null
@@ -1952,7 +1994,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
             downloadingClip = "range", downloadProgressBytes = 0,
             errorMessage = null, statusMessage = null, savedVideoUri = null, savedVideoLabel = null,
         )
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             try {
                 dvrPlaybackRestartJob?.cancel()
                 dvrPlaybackRestartJob = null
@@ -2128,7 +2170,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         }
         thumbPrefetchJob?.cancel()
         streamPlayJob?.cancel()
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(
                 downloadingClip = clip.fileName, downloadProgressBytes = 0,
                 errorMessage = null, statusMessage = null, savedVideoUri = null, savedVideoLabel = null,
@@ -2241,7 +2283,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         val transport = manager.controlTransport ?: return
         val channel = manager.commandChannel ?: return
         val sid = (manager.state.value as? ConnectionState.Authenticated)?.sessionId ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(com.voidnullvalue.icseelocal.ui.common.DvripIoGuard) {
             _state.value = _state.value.copy(accountsQuerying = true, errorMessage = null)
             runCatching {
                 val sidHex = "0x%08x".format(sid.toLong())
@@ -2269,3 +2311,14 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
         releaseSession()
     }
 }
+
+/** "0,5x" (cámara lenta), "1x", "2x", "4x" — shared by Grabaciones and Calendario. */
+internal fun dvrSpeedLabel(speed: Float): String =
+    if (speed < 1f) "0,5x" else "${speed.toInt()}x"
+
+/** Ligero chosen by the user for SD playback is kept for new clips this long, then Full HD again. */
+private const val DVR_LIGERO_KEEP_MS = 180_000L
+
+/** Frames Ligero must render before the automatic switch to Full HD (~4-5 s of video;
+ *  on the test camera an earlier switch got no FHD video, a later one worked). */
+private const val DVR_AUTO_FHD_MIN_FRAMES = 100L

@@ -24,8 +24,8 @@ object RobustClipPlayer {
      * −4× … −0.5× (reverse scrub) then 1× … 4× forward.
      * Index of 1× is [DEFAULT_SPEED_INDEX].
      */
-    val SPEED_STEPS = floatArrayOf(-4f, -3f, -2f, -1f, -0.5f, 1f, 1.5f, 2f, 3f, 4f)
-    const val DEFAULT_SPEED_INDEX = 5 // 1×
+    val SPEED_STEPS = floatArrayOf(-4f, -3f, -2f, -1f, -0.5f, 0.5f, 1f, 1.5f, 2f, 3f, 4f)
+    const val DEFAULT_SPEED_INDEX = 6 // 1×
 
     fun create(
         context: Context,

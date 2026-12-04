@@ -11,7 +11,16 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,9 +34,12 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +64,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -88,6 +102,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -345,7 +360,11 @@ fun LiveControlScreen(
         hasMicPermission = granted
     }
     LaunchedEffect(Unit) {
-        if (!hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        // TV: no dialog on entering the live view (it steals the remote); the permission
+        // is still requested when "hablar" is actually used.
+        if (!hasMicPermission && !com.voidnullvalue.icseelocal.ui.components.isTelevision(context)) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     // On a TV the live view opens full screen; BACK shows the controls (D-pad navigable),
@@ -353,18 +372,40 @@ fun LiveControlScreen(
     val tvDevice = remember { com.voidnullvalue.icseelocal.ui.components.isTelevision(context) }
     var fullscreen by remember { mutableStateOf(tvDevice) }
     var fsChromeVisible by remember { mutableStateOf(true) }
+    // DVR playback bar (drawn over the recording): hides 3.5 s after the clip starts playing;
+    // a tap, a press on any of its controls or the remote's OK brings it back. Paused, stopped
+    // or still opening keeps it visible.
+    var dvrChromeVisible by remember { mutableStateOf(true) }
+    var dvrActivity by remember { mutableIntStateOf(0) }
+    var dvrFocusRequest by remember { mutableIntStateOf(0) }
+    val dvrFirstFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val dvrShown = dmState.dvrPlaybackOpen && dmState.dvrSelectedClip != null
+    val dvrPlaying = dvrShown && dmState.dvrPlaybackPlaying
+    // TV windowed (panoramic) has no full-screen key path: keep the bar up there.
+    val dvrBarShown = dvrChromeVisible || !dvrPlaying || (tvDevice && !fullscreen)
     val tvVideoFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var tvMode by remember { mutableStateOf(TvRemoteMode.PTZ) }
     var tvHintVisible by remember { mutableStateOf(true) }
+    // OK on the last remote mode opens the player's bottom bar (focus on its first button).
+    var tvShowControls by remember { mutableStateOf(0) }
+    // Short on-screen confirmation for the colour keys R/G/Y/B.
+    var tvKeyFeedback by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tvKeyFeedback) {
+        if (tvKeyFeedback != null) {
+            kotlinx.coroutines.delay(2200)
+            tvKeyFeedback = null
+        }
+    }
     LaunchedEffect(tvMode, fullscreen) {
         tvHintVisible = true
-        kotlinx.coroutines.delay(3000)
+        kotlinx.coroutines.delay(5000)
         tvHintVisible = false
     }
     LaunchedEffect(fullscreen, tvDevice) {
         if (fullscreen && tvDevice) runCatching { tvVideoFocus.requestFocus() }
     }
     var menuOpen by remember { mutableStateOf(false) }
+    var sendToScreenOpen by remember { mutableStateOf(false) }
     var bottomTab by remember { mutableStateOf(LiveBottomTab.Controls) }
     // Digital zoom (view transform — not PTZ optical zoom).
     var scale by remember { mutableFloatStateOf(1f) }
@@ -381,10 +422,25 @@ fun LiveControlScreen(
         )
     }
     fun resetZoom() { scale = 1f; offset = Offset.Zero }
+    fun toggleFullscreenFromDvr() {
+        if (fullscreen) { resetZoom(); fullscreen = false } else fullscreen = true
+    }
     fun bumpZoom(factor: Float) {
         val next = (scale * factor).coerceIn(1f, 5f)
         scale = next
         offset = clampPan(offset, next)
+    }
+    // TV: zoom requested from the phone remote ("Enviar a pantalla").
+    LaunchedEffect(tvDevice) {
+        if (tvDevice) {
+            com.voidnullvalue.icseelocal.screenlink.ScreenLinkBus.zoom.collect { z ->
+                when (z) {
+                    "in" -> bumpZoom(1.25f)
+                    "out" -> bumpZoom(0.8f)
+                    else -> resetZoom()
+                }
+            }
+        }
     }
 
     var localMedia by remember { mutableStateOf<List<com.voidnullvalue.icseelocal.storage.LocalMediaItem>>(emptyList()) }
@@ -412,11 +468,44 @@ fun LiveControlScreen(
             }
         }
     }
+    // TV windowed (panoramic panel after BACK): the remote starts on the action row,
+    // never on nothing.
+    val tvPanelFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(fullscreen, tvDevice) {
+        if (tvDevice && !fullscreen) {
+            kotlinx.coroutines.delay(250)
+            runCatching { tvPanelFocus.requestFocus() }
+        }
+    }
+    // TV: when the bar closes, give the remote back to the video (PTZ/Zoom/Encuadre).
+    LaunchedEffect(fullscreen, fsChromeVisible, tvDevice) {
+        if (fullscreen && tvDevice && !fsChromeVisible) runCatching { tvVideoFocus.requestFocus() }
+    }
     LaunchedEffect(fullscreen, fsChromeVisible) {
-        if (fullscreen && fsChromeVisible) {
+        // On TV the player times its own bar (longer, reset by the remote).
+        if (fullscreen && fsChromeVisible && !tvDevice) {
             kotlinx.coroutines.delay(3500)
             fsChromeVisible = false
         }
+    }
+
+    // DVR auto-hide: restarts when playback starts/stops or the user touches the bar.
+    LaunchedEffect(dvrPlaying, dvrActivity) {
+        if (dvrPlaying) {
+            kotlinx.coroutines.delay(3500)
+            dvrChromeVisible = false
+        } else {
+            dvrChromeVisible = true
+        }
+    }
+    LaunchedEffect(dvrFocusRequest) {
+        if (dvrFocusRequest == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(60)
+        runCatching { dvrFirstFocus.requestFocus() }
+    }
+    // TV: when the DVR bar hides, the remote goes back to the video (PTZ/Zoom/Encuadre).
+    LaunchedEffect(dvrBarShown) {
+        if (tvDevice && fullscreen && dvrShown && !dvrBarShown) runCatching { tvVideoFocus.requestFocus() }
     }
 
     val exclusiveSdMedia = dmState.dvrPlaybackOpen ||
@@ -454,11 +543,18 @@ fun LiveControlScreen(
 
     // Immersive chrome + force landscape in fullscreen. configChanges on the
     // Activity keeps the nav stack alive across the orientation change.
-    DisposableEffect(fullscreen) {
+    // Phone DVR fullscreen: landscape from the sensor so the clip fills the screen when the
+    // phone is turned. Live fullscreen keeps FULL_USER.
+    val dvrLandscapeLock = fullscreen && dvrShown && !tvDevice
+    DisposableEffect(fullscreen, dvrLandscapeLock) {
         val window = activity?.window
         if (fullscreen) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-            fsChromeVisible = true
+            activity?.requestedOrientation = if (dvrLandscapeLock) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            }
+            fsChromeVisible = !tvDevice
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 WindowInsetsControllerCompat(window, window.decorView).let { c ->
@@ -482,6 +578,14 @@ fun LiveControlScreen(
         }
     }
 
+    // Phone DVR: turning the phone to landscape fills the screen; turning back leaves it.
+    val landscapeNow = LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val dvrShownNow by rememberUpdatedState(dvrShown)
+    LaunchedEffect(landscapeNow) {
+        if (!tvDevice && dvrShownNow) fullscreen = landscapeNow
+    }
+
     BackHandler(enabled = fullscreen) {
         resetZoom()
         fullscreen = false
@@ -492,75 +596,92 @@ fun LiveControlScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        if (!fullscreen) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0B0F14))
-                    .statusBarsPadding()
-                    .padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = Color.White)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(camera?.displayName ?: "En vivo", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (dmState.dvrPlaybackOpen) {
-                            Text(
-                                "● REPRODUCCIÓN DVR",
-                                color = Color(0xFF5EEAD4),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else {
-                            PlaybackStatusChip(rtspState)
+        AnimatedVisibility(visible = !fullscreen) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0B0F14))
+                        .statusBarsPadding()
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(camera?.displayName ?: "En vivo", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (dmState.dvrPlaybackOpen) {
+                                Text(
+                                    "● REPRODUCCIÓN DVR",
+                                    color = Color(0xFF5EEAD4),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            } else {
+                                PlaybackStatusChip(rtspState)
+                            }
+                            if (recording) {
+                                Text("GRAB ${formatDuration(recordElapsedMs)}", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
-                        if (recording) {
-                            Text("GRAB ${formatDuration(recordElapsedMs)}", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "↓ ${formatObservedRate(appReceiveBps)}   ↑ ${formatObservedRate(appTransmitBps)}  ·  Detalles",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            modifier = Modifier.clickable { showTrafficDetails = true },
+                        )
+                    }
+                    // Phone: «Enviar a pantalla» lives in the controls panel (labelled, next to
+                    // «Hablar»); the dialog is hosted here so it survives tab changes.
+                    if (!tvDevice) {
+                        val cam = camera
+                        if (sendToScreenOpen && cam != null) {
+                            SendToScreenDialog(
+                                cameraHost = cam.host,
+                                cameraChannel = cam.channel,
+                                cameraName = cam.displayName,
+                                onDismiss = { sendToScreenOpen = false },
+                            )
                         }
                     }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, "Más opciones", tint = Color.White)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Administrar cámara") }, onClick = { menuOpen = false; onOpenDeviceManagement() }, leadingIcon = { Icon(Icons.Default.Settings, null) })
+                            DropdownMenuItem(text = { Text("Ajustes de imagen") }, onClick = { menuOpen = false; onOpenImageSettings() }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                            DropdownMenuItem(text = { Text("Detección de movimiento") }, onClick = { menuOpen = false; onOpenMotionDetect() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
+                            DropdownMenuItem(text = { Text("Ocultar recuadro de detección") }, onClick = { menuOpen = false; viewModel.hideDetectionFrame() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
+                            DropdownMenuItem(text = { Text("Diagnóstico") }, onClick = { menuOpen = false; onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
+                            DropdownMenuItem(text = { Text("Autosoporte · analizar y recuperar") }, onClick = { menuOpen = false; viewModel.runAutoSupport(); onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
+                            DropdownMenuItem(text = { Text("Funciones de iluminación…") }, onClick = { menuOpen = false; showLightingDialog = true }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                        }
+                    }
+                }
+                statusToast?.let { msg ->
                     Text(
-                        text = "↓ ${formatObservedRate(appReceiveBps)}   ↑ ${formatObservedRate(appTransmitBps)}  ·  Detalles",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 11.sp,
-                        maxLines = 2,
-                        modifier = Modifier.clickable { showTrafficDetails = true },
+                        msg,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1A2330))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Default.MoreVert, "Más opciones", tint = Color.White)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Administrar cámara") }, onClick = { menuOpen = false; onOpenDeviceManagement() }, leadingIcon = { Icon(Icons.Default.Settings, null) })
-                        DropdownMenuItem(text = { Text("Ajustes de imagen") }, onClick = { menuOpen = false; onOpenImageSettings() }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
-                        DropdownMenuItem(text = { Text("Detección de movimiento") }, onClick = { menuOpen = false; onOpenMotionDetect() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
-                        DropdownMenuItem(text = { Text("Ocultar recuadro de detección") }, onClick = { menuOpen = false; viewModel.hideDetectionFrame() }, leadingIcon = { Icon(Icons.Default.Sensors, null) })
-                        DropdownMenuItem(text = { Text("Diagnóstico") }, onClick = { menuOpen = false; onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
-                        DropdownMenuItem(text = { Text("Autosoporte · analizar y recuperar") }, onClick = { menuOpen = false; viewModel.runAutoSupport(); onOpenDiagnostics() }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
-                        DropdownMenuItem(text = { Text("Funciones de iluminación…") }, onClick = { menuOpen = false; showLightingDialog = true }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
-                    }
-                }
-            }
-            statusToast?.let { msg ->
-                Text(
-                    msg,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF1A2330))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
             }
         }
 
+        // TV windowed (after BACK from full screen): panoramic split — video left,
+        // controls/tabs right — instead of the phone column that stretched every
+        // panel across the whole TV width. Phones keep the original column.
+        val videoArea: @Composable (Modifier) -> Unit = { areaModifier ->
         Box(
-            Modifier
-                .fillMaxWidth()
-                .weight(if (fullscreen) 1f else 0.42f)
+            areaModifier
                 .clip(if (fullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(0.dp))
                 .then(
                     if (fullscreen && tvDevice) {
@@ -568,10 +689,68 @@ fun LiveControlScreen(
                             .focusRequester(tvVideoFocus)
                             .focusable()
                             .onPreviewKeyEvent { ev ->
-                                if (fsChromeVisible) return@onPreviewKeyEvent false
                                 val native = ev.nativeKeyEvent
                                 val down = ev.type == KeyEventType.KeyDown
                                 val up = ev.type == KeyEventType.KeyUp
+                                // Colour keys are shortcuts on top of the D-pad + OK path (never replace it),
+                                // bar open or not: R foto · G vídeo · Y audio · B resolución.
+                                when (native.keyCode) {
+                                    android.view.KeyEvent.KEYCODE_PROG_RED -> {
+                                        if (up) {
+                                            viewModel.takeSnapshot()
+                                            tvKeyFeedback = "Rojo · Foto"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_PROG_GREEN -> {
+                                        if (up) {
+                                            viewModel.toggleRecording()
+                                            tvKeyFeedback = if (recording) "Verde · Vídeo detenido" else "Verde · Grabando vídeo"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_PROG_YELLOW -> {
+                                        if (up) {
+                                            viewModel.toggleMute()
+                                            tvKeyFeedback = if (muted) "Amarillo · Audio activado" else "Amarillo · Audio silenciado"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    android.view.KeyEvent.KEYCODE_PROG_BLUE -> {
+                                        if (up) {
+                                            viewModel.setStreamType(if (mainStream) StreamType.SUB else StreamType.MAIN)
+                                            tvKeyFeedback = if (mainStream) "Azul · Modo ligero (vuelve solo a Full HD en 3 min)" else "Azul · Full HD"
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                                if (dvrShown) {
+                                    val dvrNavKey = when (native.keyCode) {
+                                        android.view.KeyEvent.KEYCODE_DPAD_UP,
+                                        android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+                                        android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+                                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                                        android.view.KeyEvent.KEYCODE_ENTER,
+                                        android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+                                        else -> false
+                                    }
+                                    if (dvrBarShown) {
+                                        // Bar on screen: keys go to focus so the D-pad can move across its controls.
+                                        if (down) dvrActivity++
+                                        return@onPreviewKeyEvent false
+                                    }
+                                    if (dvrNavKey) {
+                                        // Bar hidden: arrows / OK bring it back and focus FHD (no PTZ while playing back).
+                                        if (down) {
+                                            dvrChromeVisible = true
+                                            dvrActivity++
+                                            dvrFocusRequest++
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                                if (fsChromeVisible) return@onPreviewKeyEvent false
                                 val step = viewportSize.width.coerceAtLeast(1) * 0.08f
                                 when (native.keyCode) {
                                     android.view.KeyEvent.KEYCODE_DPAD_CENTER,
@@ -582,6 +761,7 @@ fun LiveControlScreen(
                                             if (next == null) {
                                                 tvMode = TvRemoteMode.PTZ
                                                 fsChromeVisible = true
+                                                tvShowControls++
                                             } else {
                                                 tvMode = next
                                             }
@@ -662,9 +842,19 @@ fun LiveControlScreen(
                             if (fullscreen) fsChromeVisible = true
                         }
                     }
-                    .pointerInput(fullscreen) {
-                        if (fullscreen) {
-                            detectTapGestures { fsChromeVisible = !fsChromeVisible }
+                    .pointerInput(fullscreen, dvrShown, dvrBarShown) {
+                        if (fullscreen || dvrShown) {
+                            detectTapGestures {
+                                if (dvrShown) {
+                                    if (dvrBarShown) dvrChromeVisible = false
+                                    else {
+                                        dvrChromeVisible = true
+                                        dvrActivity++
+                                    }
+                                } else {
+                                    fsChromeVisible = !fsChromeVisible
+                                }
+                            }
                         }
                     }
                     .graphicsLayer {
@@ -674,43 +864,50 @@ fun LiveControlScreen(
                         translationY = offset.y
                     },
             ) {
-                if (dmState.dvrPlaybackOpen && dmState.dvrSelectedClip != null) {
+                if (dvrShown) {
                     // Keep ONE SurfaceView for the whole DVR session. Seek operations
                     // stop the current OPPlayBack and restart at the selected clock time,
                     // while reusing this Surface so decoder/surface allocations stay bounded.
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { context ->
-                            android.view.SurfaceView(context).apply {
-                                holder.addCallback(
-                                    object : android.view.SurfaceHolder.Callback {
-                                        override fun surfaceCreated(
-                                            holder: android.view.SurfaceHolder,
-                                        ) {
-                                            deviceManagementViewModel.startDirectDvrPlayback(
-                                                holder.surface
-                                            )
-                                        }
+                    // The picture keeps the clip's real aspect ratio (letterboxed, never stretched).
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val dvrAspect = dmState.dvrPlaybackAspectRatio.takeIf { it in 0.5f..3f } ?: 16f / 9f
+                        val dvrFitsWidth = maxWidth.value / maxHeight.value.coerceAtLeast(1f) <= dvrAspect
+                        androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { context ->
+                                android.view.SurfaceView(context).apply {
+                                    holder.addCallback(
+                                        object : android.view.SurfaceHolder.Callback {
+                                            override fun surfaceCreated(
+                                                holder: android.view.SurfaceHolder,
+                                            ) {
+                                                deviceManagementViewModel.startDirectDvrPlayback(
+                                                    holder.surface
+                                                )
+                                            }
 
-                                        override fun surfaceChanged(
-                                            holder: android.view.SurfaceHolder,
-                                            format: Int,
-                                            width: Int,
-                                            height: Int,
-                                        ) = Unit
+                                            override fun surfaceChanged(
+                                                holder: android.view.SurfaceHolder,
+                                                format: Int,
+                                                width: Int,
+                                                height: Int,
+                                            ) = Unit
 
-                                        override fun surfaceDestroyed(
-                                            holder: android.view.SurfaceHolder,
-                                        ) {
-                                            deviceManagementViewModel.stopDirectDvrPlayback(
-                                                close = false
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                                            override fun surfaceDestroyed(
+                                                holder: android.view.SurfaceHolder,
+                                            ) {
+                                                deviceManagementViewModel.stopDirectDvrPlayback(
+                                                    close = false
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                            modifier = (if (dvrFitsWidth) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
+                                .aspectRatio(dvrAspect)
+                                .align(Alignment.Center),
+                        )
+                    }
 
                     Column(
                         Modifier
@@ -742,79 +939,118 @@ fun LiveControlScreen(
                     }
                     val dvrMaxMs = dmState.dvrPlaybackDurationMs.coerceAtLeast(1L)
 
-                    Column(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(Color(0x99000000))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    AnimatedVisibility(
+                        visible = dvrBarShown,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(350)),
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                // Any touch on the bar (chips, slider, empty space) restarts the countdown.
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial)
+                                            dvrActivity++
+                                        }
+                                    }
+                                }
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) { dvrActivity++ }
+                                .background(Color(0x99000000))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
-                            Text(
-                                "${formatDuration(dvrScrubMs.toLong())} / ${formatDuration(dmState.dvrPlaybackDurationMs)}",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                modifier = Modifier.weight(1f),
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "${formatDuration(dvrScrubMs.toLong())} / ${formatDuration(dmState.dvrPlaybackDurationMs)}",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { toggleFullscreenFromDvr() },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                        contentDescription = if (fullscreen) "Salir de pantalla completa" else "Pantalla completa",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = deviceManagementViewModel::retryDirectDvrPlayback,
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = "Recargar reproducción",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deviceManagementViewModel.stopDirectDvrPlayback(close = true) },
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Cerrar reproducción y volver al en vivo",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Slider(
+                                value = dvrScrubMs.coerceIn(0f, dvrMaxMs.toFloat()),
+                                onValueChange = {
+                                    dvrScrubbing = true
+                                    dvrScrubMs = it
+                                },
+                                onValueChangeFinished = {
+                                    dvrScrubbing = false
+                                    deviceManagementViewModel.seekDvrPlayback(dvrScrubMs.toLong())
+                                },
+                                valueRange = 0f..dvrMaxMs.toFloat(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp),
                             )
-                            DvrQualityChip(
-                                label = "FHD",
-                                selected = dmState.dvrPlaybackStreamType == 0,
-                                onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(0) },
-                            )
-                            DvrQualityChip(
-                                label = "Ligero",
-                                selected = dmState.dvrPlaybackStreamType == 1,
-                                onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(1) },
-                            )
-                            listOf(1f, 2f, 4f).forEach { speed ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                // Quality: Full HD / Ligero. FHD takes focus when the bar is summoned by the remote.
                                 DvrQualityChip(
-                                    label = "${speed.toInt()}x",
-                                    selected = dmState.dvrPlaybackSpeed == speed,
-                                    onClick = { deviceManagementViewModel.setDvrPlaybackSpeed(speed) },
+                                    label = "FHD",
+                                    selected = dmState.dvrPlaybackStreamType == 0,
+                                    modifier = Modifier.focusRequester(dvrFirstFocus),
+                                    onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(0) },
                                 )
-                            }
-                            IconButton(
-                                onClick = deviceManagementViewModel::retryDirectDvrPlayback,
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Refresh,
-                                    contentDescription = "Recargar reproducción",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
+                                DvrQualityChip(
+                                    label = "Ligero",
+                                    selected = dmState.dvrPlaybackStreamType == 1,
+                                    onClick = { deviceManagementViewModel.setDvrPlaybackStreamType(1) },
                                 )
-                            }
-                            IconButton(
-                                onClick = { deviceManagementViewModel.stopDirectDvrPlayback(close = true) },
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Cerrar reproducción y volver al en vivo",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                listOf(0.5f, 1f, 2f, 4f).forEach { speed ->
+                                    DvrQualityChip(
+                                        label = com.voidnullvalue.icseelocal.ui.devicemanagement.dvrSpeedLabel(speed),
+                                        selected = dmState.dvrPlaybackSpeed == speed,
+                                        onClick = { deviceManagementViewModel.setDvrPlaybackSpeed(speed) },
+                                    )
+                                }
                             }
                         }
-                        Slider(
-                            value = dvrScrubMs.coerceIn(0f, dvrMaxMs.toFloat()),
-                            onValueChange = {
-                                dvrScrubbing = true
-                                dvrScrubMs = it
-                            },
-                            onValueChangeFinished = {
-                                dvrScrubbing = false
-                                deviceManagementViewModel.seekDvrPlayback(dvrScrubMs.toLong())
-                            },
-                            valueRange = 0f..dvrMaxMs.toFloat(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(26.dp),
-                        )
                     }
                 } else {
                     CameraStreamPlayer(
@@ -828,7 +1064,9 @@ fun LiveControlScreen(
                         recordElapsedLabel = if (recording) formatDuration(recordElapsedMs) else null,
                         bitrateLabel = "↓ ${formatObservedRate(appReceiveBps)}   ↑ ${formatObservedRate(appTransmitBps)} (app)",
                         showOverlay = true,
-                        overlayInitiallyVisible = fullscreen,
+                        // TV: start with the bar closed so the remote lands on the video (PTZ);
+                        // OK through the modes (or a tap) opens it.
+                        overlayInitiallyVisible = fullscreen && !tvDevice,
                         fullscreen = fullscreen,
                         onBindPlayerView = viewModel::bindPlayerView,
                         onToggleMute = viewModel::toggleMute,
@@ -842,10 +1080,13 @@ fun LiveControlScreen(
                         onReconnect = viewModel::reconnectRtsp,
                         onFullscreen = { fullscreen = true },
                         onExitFullscreen = { resetZoom(); fullscreen = false },
-                        onEnterPip = { mainActivity?.enterPipIfEligible() },
+                        // TV: no floating window (it traps the remote); phones keep PiP.
+                        onEnterPip = if (tvDevice) null else ({ mainActivity?.enterPipIfEligible() }),
                         onOverlayVisibilityChanged = { visible ->
                             if (fullscreen) fsChromeVisible = visible
                         },
+                        tvControls = tvDevice && fullscreen,
+                        showControlsRequest = tvShowControls,
                     )
                 }
             }
@@ -866,10 +1107,41 @@ fun LiveControlScreen(
                     )
                 }
             }
+            if (fullscreen && tvDevice) {
+                tvKeyFeedback?.let { msg ->
+                    Text(
+                        msg,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xCC000000))
+                            .border(2.dp, com.voidnullvalue.icseelocal.ui.components.NeonFocus, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            // TV: always-visible mode badge, so the user knows what the arrows and OK do now.
+            if (fullscreen && tvDevice && !fsChromeVisible && !tvHintVisible) {
+                Text(
+                    "Mando: ${tvMode.label} · OK: ${tvMode.next}",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 20.dp, top = 20.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x99000000))
+                        .border(1.dp, com.voidnullvalue.icseelocal.ui.components.NeonFocus, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
             if (fullscreen && tvDevice && !fsChromeVisible && tvHintVisible) {
                 Text(
                     "Mando: ${tvMode.label} · ${tvMode.hint}" +
-                        if (scale > 1.01f) " · Zoom ${"%.1f".format(scale)}×" else "",
+                        (if (scale > 1.01f) " · Zoom ${"%.1f".format(scale)}×" else "") +
+                        "\nOK hasta «Controles» y ◀▶ + OK en la barra · Atajos: Rojo foto · Verde vídeo · Amarillo audio · Azul resolución",
                     color = Color.White,
                     fontSize = 15.sp,
                     modifier = Modifier
@@ -882,10 +1154,12 @@ fun LiveControlScreen(
                 )
             }
         }
-
+        }
+        val lowerPanel: @Composable ColumnScope.() -> Unit = {
         if (!fullscreen) {
             // —— Action row directly under stream ——
             StreamActionRow(
+                modifier = Modifier.focusRequester(tvPanelFocus),
                 mainStream = mainStream,
                 muted = muted,
                 recording = recording,
@@ -960,6 +1234,7 @@ fun LiveControlScreen(
                         onGotoPreset = viewModel::gotoPreset,
                         onSavePreset = viewModel::setPreset,
                         onOpenAvTalk = onOpenAvTalk,
+                        onSendToScreen = if (!tvDevice && camera != null) ({ sendToScreenOpen = true }) else null,
                         onTalkPress = {
                             if (!hasMicPermission) micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             else viewModel.startTalk()
@@ -1030,6 +1305,16 @@ fun LiveControlScreen(
                 }
             }
         }
+        }
+        if (tvDevice && !fullscreen) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                videoArea(Modifier.weight(0.6f).fillMaxHeight())
+                Column(Modifier.weight(0.4f).fillMaxHeight()) { lowerPanel() }
+            }
+        } else {
+            videoArea(Modifier.fillMaxWidth().weight(if (fullscreen) 1f else 0.42f))
+            lowerPanel()
+        }
     }
 
     // Same viewer/state as Calendario: preview thumbnails before preparing/saving a JPEG.
@@ -1086,13 +1371,14 @@ private fun DvrQualityChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Text(
         label,
         color = Color.White,
         fontSize = 11.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        modifier = Modifier
+        modifier = modifier
             .tvFocusRing(RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(
@@ -1121,9 +1407,10 @@ private fun StreamActionRow(
     onZoomOut: () -> Unit,
     onResetZoom: () -> Unit,
     onFullscreen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -1134,7 +1421,7 @@ private fun StreamActionRow(
         ActionChip(
             label = if (dvrPlayback) {
                 if (dmDvrStreamType == 0) "DVR FHD" else "DVR Ligero"
-            } else if (mainStream) "FHD" else "HD",
+            } else if (mainStream) "FHD" else "Volver a FHD",
             icon = if ((dvrPlayback && dmDvrStreamType == 0) || (!dvrPlayback && mainStream)) Icons.Default.HighQuality else Icons.Default.Hd,
             enabled = true,
             onClick = onToggleQuality,
@@ -1174,6 +1461,26 @@ private fun HoldToTalkButton(
         modifier
             .fillMaxWidth()
             .height(44.dp)
+            .tvFocusRing(RoundedCornerShape(22.dp))
+            // Remote: focus with the D-pad, hold OK = talk, release OK = stop.
+            .onPreviewKeyEvent { ev ->
+                val code = ev.nativeKeyEvent.keyCode
+                val isOk = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == android.view.KeyEvent.KEYCODE_ENTER ||
+                    code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (!isOk) return@onPreviewKeyEvent false
+                when (ev.type) {
+                    KeyEventType.KeyDown -> if (ev.nativeKeyEvent.repeatCount == 0) onTalkPress()
+                    KeyEventType.KeyUp -> onTalkRelease()
+                }
+                true
+            }
+            .focusable()
+            .graphicsLayer {
+                val s = if (talking) 0.97f else 1f
+                scaleX = s
+                scaleY = s
+            }
             .clip(RoundedCornerShape(22.dp))
             .background(talkBg)
             .pointerInput(hasMicPermission) {
@@ -1190,7 +1497,13 @@ private fun HoldToTalkButton(
     ) {
         Icon(Icons.Default.Mic, null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (talking) "Hablando…" else "Mantén para hablar", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(
+            if (talking) "Hablando…" else "Hablar",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1217,6 +1530,7 @@ private fun ControlsPanel(
     onGotoPreset: (Int) -> Unit,
     onSavePreset: (Int) -> Unit,
     onOpenAvTalk: (() -> Unit)?,
+    onSendToScreen: (() -> Unit)?,
     onTalkPress: () -> Unit,
     onTalkRelease: () -> Unit,
     onSpeed: (Int) -> Unit,
@@ -1296,15 +1610,11 @@ private fun ControlsPanel(
                             onPtzDown,
                             onPtzUp,
                             onPtzCancel,
-                            Modifier.fillMaxWidth(),
+                            // Cap the pad: on wide screens (TV windowed, large phones)
+                            // the weight-based circles otherwise grow huge.
+                            Modifier.widthIn(max = 220.dp).fillMaxWidth(),
                         )
                     }
-                    HoldToTalkButton(
-                        talking = talking,
-                        hasMicPermission = hasMicPermission,
-                        onTalkPress = onTalkPress,
-                        onTalkRelease = onTalkRelease,
-                    )
                 }
                 CompactPresets(
                     thumbs = presetThumbs,
@@ -1316,6 +1626,51 @@ private fun ControlsPanel(
                         .weight(1f)
                         .fillMaxHeight(),
                 )
+            }
+
+            // Talk + send-to-screen share one balanced row under the pad (full width,
+            // half each), so neither label gets cut on narrow phones.
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            // Only where there is a microphone (most TVs/TV Boxes have none).
+            val hasMic = remember {
+                ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE)
+            }
+            if (hasMic || onSendToScreen != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasMic) {
+                        HoldToTalkButton(
+                            talking = talking,
+                            hasMicPermission = hasMicPermission,
+                            onTalkPress = onTalkPress,
+                            onTalkRelease = onTalkRelease,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onSendToScreen != null) {
+                        FilledTonalButton(
+                            onClick = onSendToScreen,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .tvFocusRing(RoundedCornerShape(22.dp)),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(Icons.Default.Cast, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Enviar a pantalla",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
 
             // Keep the slider away from the gesture bar and out of the way of
@@ -1486,8 +1841,10 @@ private fun CompactPresets(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Toca para ir · mantén para guardar",
+                "Toca: ir · Mantén: guardar",
                 fontSize = 10.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -1552,14 +1909,18 @@ private fun CompactPresets(
                 }
             }
         }
-        onOpenAvTalk?.let { openAvTalk ->
+        // AVTalk = two-way video call: sends THIS device's camera + mic to the screen of
+        // cameras that have one. It is not Chromecast/Cast. CLICK VIGÍA hides it: the
+        // product targets IP network cameras (live, resolution, photo, video, audio, zoom)
+        // and users confused it with casting or with an analogue door-phone screen.
+        if (SHOW_AV_TALK) onOpenAvTalk?.let { openAvTalk ->
             OutlinedButton(
                 onClick = openAvTalk,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(20.dp)),
             ) {
-                Icon(Icons.Default.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.ScreenShare, contentDescription = "Videollamada con la pantalla de la cámara", modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Transmitir a pantalla", fontSize = 12.sp)
+                Text("Videollamada", fontSize = 12.sp, maxLines = 1)
             }
         }
     }
@@ -2063,6 +2424,7 @@ private fun TabChip(
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
     Box(
         modifier
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .clickable(onClick = onClick)
@@ -2083,6 +2445,7 @@ private fun ActionChip(label: String, icon: ImageVector, enabled: Boolean = true
     Row(
         Modifier
             .height(40.dp)
+            .tvFocusRing(RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(enabled = enabled, onClick = onClick)
@@ -2102,6 +2465,7 @@ private fun ActionIcon(icon: ImageVector, onClick: () -> Unit, tint: Color = Mat
         onClick = onClick,
         modifier = Modifier
             .size(40.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
@@ -2140,6 +2504,7 @@ private fun MiniToggle(icon: ImageVector, active: Boolean, label: String, onClic
         onClick = onClick,
         modifier = Modifier
             .size(36.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
@@ -2151,7 +2516,7 @@ private fun MiniToggle(icon: ImageVector, active: Boolean, label: String, onClic
 private fun SmallOverlayBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(36.dp).clip(CircleShape).background(OverlayBg),
+        modifier = Modifier.size(36.dp).tvFocusRing(CircleShape).clip(CircleShape).background(OverlayBg),
     ) {
         Icon(icon, desc, tint = Color.White, modifier = Modifier.size(18.dp))
     }
@@ -2343,8 +2708,11 @@ private fun NumberSpinnerField(value: Int, range: IntRange, onChange: (Int) -> U
 }
 
 /** What the remote's arrows do on the full-screen TV live view. OK cycles through them. */
-private enum class TvRemoteMode(val label: String, val hint: String) {
-    PTZ("Mover cámara (PTZ)", "▲▼◀▶ mueven · OK: Zoom"),
-    ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre"),
-    FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles"),
+private enum class TvRemoteMode(val label: String, val hint: String, val next: String) {
+    PTZ("Mover cámara (PTZ)", "▲▼◀▶ giran la cámara · OK: Zoom · Atrás: panel", "Zoom"),
+    ZOOM("Zoom", "▲▶ acercar · ▼◀ alejar · OK: Encuadre", "Encuadre"),
+    FRAME("Encuadre", "▲▼◀▶ desplazan la imagen ampliada · OK: Controles", "barra de controles"),
 }
+
+/** AVTalk (phone camera -> camera screen) kept in code but not offered in the UI. */
+private const val SHOW_AV_TALK = false
