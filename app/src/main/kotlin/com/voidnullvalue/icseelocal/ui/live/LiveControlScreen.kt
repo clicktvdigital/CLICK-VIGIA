@@ -1056,6 +1056,7 @@ fun LiveControlScreen(
                             }
                         }
                     }
+                    }
                 } else {
                     CameraStreamPlayer(
                         exoPlayer = viewModel.rtspPlayer.exoPlayer,
