@@ -234,6 +234,14 @@ Pendiente:
   únicamente `index.html`, `logo.svg` y `branding/`, nunca `docs/` completo, y aborta si hay IPs privadas.
   Requiere Pages habilitado en `clicktvdigital/CLICK-VIGIA`.
 
+- DVR en Live (Grabaciones de la vista en vivo): la barra de controles (FHD, Ligero, velocidades,
+  recargar, cerrar, pantalla completa y deslizador) se oculta a los 3,5 s mientras el vídeo reproduce;
+  un toque, cualquier control o OK del mando la vuelve a mostrar. En pausa, detenido o abriendo, queda visible.
+  «Pantalla completa» oculta cabecera, pestañas y lista; en celular girar a horizontal la activa y volver
+  a vertical la quita. Pantalla completa con DVR bloquea la orientación horizontal por sensor. El vídeo
+  conserva su proporción real. Estado: `DeviceManagementUiState.dvrPlaybackPlaying` + `LiveControlScreen`.
+  Pendiente de compilar en GitHub Actions y probar en celular y TV.
+
 ### Pendiente
 - Vídeo V380 (protocolo cerrado) y fallo esporádico de Media3 RTSP ante una petición mal formada de la cámara.
 - Decidir con el usuario cómo publicar: la historia antigua de `clicktv-desarrollo` contiene IPs

@@ -219,6 +219,7 @@ Seguridad: descubrimiento por NSD (`_clickvigia._tcp.`) solo en la red local, c�
 | Calidad | Cambio Full HD ⇄ Ligero en menos de 3 s, botón directo «Volver a FHD» y vuelta automática a Full HD. |
 | Grabaciones / Calendario | Calendario con scroll completo y reproducción en la misma ventana; cámara lenta **0,5x**; las grabaciones abren en Ligero (imagen inmediata) y pasan solas a Full HD en el mismo segundo; reproducción DVR fluida con búfer anti-jitter de 1 s (absorbe ráfagas Wi-Fi con pausas de hasta ~1 s); «↻ Recargar» en Calendario; si Full HD no entrega vídeo vuelve solo a Ligero. |
 | Fotos | Siempre en **Full HD**: en vivo, si estás en Ligero, la app pasa un instante a Full HD para la foto (a la resolución real del vídeo, también en el celular) y vuelve a Ligero; las fotos de eventos de Calendario y Grabaciones se abren directamente como fotograma Full HD del vídeo principal. |
+| Reproducción DVR en vivo | La barra de controles se oculta sola mientras el vídeo reproduce y vuelve con un toque o con OK del mando; botón de **pantalla completa** (oculta pestañas y lista) y giro a horizontal en celular. |
 | Estabilidad | Si la cámara corta la conexión NETIP durante una orden, la app ya no se cierra. |
 | V380 (8800) | Detección tolerante a latencia (2 intentos de 1,5 s) y mensaje claro: el vídeo V380 aún no es compatible. |
 

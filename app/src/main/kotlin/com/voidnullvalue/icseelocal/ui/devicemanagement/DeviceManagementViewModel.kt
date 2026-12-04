@@ -190,6 +190,8 @@ data class DeviceManagementUiState(
     val dvrSelectedClip: RecordedFile? = null,
     val dvrPlaybackOpen: Boolean = false,
     val dvrPlaybackStatus: String? = null,
+    /** True only while the SD controller is actually playing (not opening, stopped or failed). */
+    val dvrPlaybackPlaying: Boolean = false,
     /** Playback stream used by this camera. iCSee 8.9.7 uses streamType 0 for card playback. */
     val dvrPlaybackStreamType: Int = 1,
     /** Absolute position inside the selected clip, for the scrubber. */
@@ -1403,6 +1405,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 }
                 _state.value = _state.value.copy(
                     dvrPlaybackStatus = text,
+                    dvrPlaybackPlaying = playback is SdPlaybackState.Playing,
                     dvrPlaybackPositionMs = if (playback is SdPlaybackState.Playing)
                         (baseOffsetMs + playback.positionMs).coerceAtMost(
                             _state.value.dvrPlaybackDurationMs.coerceAtLeast(baseOffsetMs)
@@ -1556,6 +1559,7 @@ class DeviceManagementViewModel(application: Application) : AndroidViewModel(app
                 _state.value = _state.value.copy(
                     dvrPlaybackOpen = if (close) false else _state.value.dvrPlaybackOpen,
                     dvrPlaybackStatus = if (close) null else "Detenido",
+                    dvrPlaybackPlaying = false,
                 )
             }
         }
